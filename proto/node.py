@@ -13,6 +13,11 @@ Config file (JSON):
       "tokenizer": "<path to tokenizer.json>"   # relative to the config file
     }
 
+The file is validated by ``proto.config.load_node_config`` (ROADMAP item A2):
+closed schema (exactly these three keys), string types, and paths resolved
+against the config file — any deviation raises ``ConfigError`` before the
+registry or the hub is touched.
+
 Join procedure:
   1. verify the presented tokenizer file against the registry hash
   2. generate an Ed25519 identity keypair (prototype: in-memory;
@@ -24,9 +29,6 @@ raw token ids (the transport primitive — and the rogue's weapon).
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -34,6 +36,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from tokenizers import Tokenizer
 
+from .config import load_node_config
 from .framing import encode_frame, decode_frame
 from .registry import Registry, RegistryError
 
@@ -67,23 +70,17 @@ class Node:
     # -- onboarding -----------------------------------------------------
     @classmethod
     def join(cls, config_path, registry: Registry, hub) -> "Node":
-        config_path = Path(config_path)
-        cfg = json.loads(config_path.read_text(encoding="utf-8"))
-        node_id = cfg["node_id"]
-        family_name = cfg["family"]
-        tokenizer_path = Path(cfg["tokenizer"])
-        if not tokenizer_path.is_absolute():
-            tokenizer_path = config_path.parent / tokenizer_path
+        cfg = load_node_config(config_path)
 
         # 1. registry hash check — first line of defense against crude fakes
-        fam = registry.verify_tokenizer(family_name, tokenizer_path)
+        fam = registry.verify_tokenizer(cfg.family, cfg.tokenizer_path)
 
         # 2. identity
         identity = Ed25519PrivateKey.generate()
 
         # 3. tokenizer + hub registration
-        tokenizer = Tokenizer.from_file(str(tokenizer_path))
-        return cls(node_id, fam.name, tokenizer, identity, hub, fam.channel)
+        tokenizer = Tokenizer.from_file(str(cfg.tokenizer_path))
+        return cls(cfg.node_id, fam.name, tokenizer, identity, hub, fam.channel)
 
     # -- signing ----------------------------------------------------------
     def sign(self, message: bytes) -> str:

@@ -28,9 +28,11 @@ the A1 acceptance bar. A fsync-per-append knob can come with Phase S
 benchmarks if it earns its cost.
 
 Configuration: the spool directory is a hub configuration knob
-(``Hub(spool_dir=...)``; config-file wiring arrives with item A2). The
-sane default is ``None`` = spooling disabled, so the experiment and all
-existing in-memory behaviour stay side-effect free unless opted in.
+(``Hub(spool_dir=...)``). Item A2 validated the *node* config with a closed
+schema (node_id/family/tokenizer only), so hub-level knobs like this are
+not part of the node config file. The sane default is ``None`` = spooling
+disabled, so the experiment and all existing in-memory behaviour stay
+side-effect free unless opted in.
 """
 from __future__ import annotations
 
