@@ -7,11 +7,20 @@ The interface is deliberately tiny so the transport can be swapped
 without touching node code.
 
 Single-threaded: the experiment and tests drive it synchronously.
+
+Store-and-forward (ROADMAP item A1): pass ``spool_dir`` to make the hub
+file-backed — every published frame is appended to a per-channel log and
+drained FIFO into a receiver's inbox when it (re)joins, so messages for
+offline or not-yet-joined receivers survive hub restarts. The default
+``None`` keeps the hub purely in-memory (prototype/experiment behavior
+unchanged).
 """
 from __future__ import annotations
 
 import queue
 from dataclasses import dataclass, field
+
+from .spool import Spool
 
 
 @dataclass
@@ -25,12 +34,14 @@ class BanRecord:
 
 
 class Hub:
-    def __init__(self):
+    def __init__(self, spool_dir=None):
         self._subs = {}        # channel -> {node_id: Queue}
         self._keys = {}        # (channel, node_id) -> public key hex
         self._bans = {}        # (channel, node_id) -> BanRecord
         self.rejected = []     # (sender, channel, reason) for banned traffic
         self.delivered = 0
+        # File-backed store-and-forward spool (ROADMAP A1); None = disabled.
+        self.spool = Spool(spool_dir) if spool_dir is not None else None
 
     # -- membership ---------------------------------------------------
     def join(self, node_id: str, channel: int, public_key_hex: str) -> queue.Queue:
@@ -39,6 +50,11 @@ class Hub:
         q = queue.Queue()
         self._subs.setdefault(channel, {})[node_id] = q
         self._keys[(channel, node_id)] = public_key_hex
+        if self.spool is not None:
+            # Store-and-forward drain (ROADMAP A1): everything spooled for
+            # this node since its cursor lands in its inbox, FIFO, now.
+            for frame in self.spool.pending_for(channel, node_id):
+                q.put(frame)
         return q
 
     def public_key(self, channel: int, node_id: str):
@@ -61,18 +77,30 @@ class Hub:
         """Deliver frame to all channel subscribers except the sender.
 
         Returns the number of deliveries. Raises PermissionError for
-        banned senders (and records the rejection).
+        banned senders (and records the rejection). When a spool is
+        configured, the frame is appended to the channel log first and
+        live recipients' cursors are advanced past it (no duplicates on
+        rejoin); banned senders are rejected before anything is spooled.
         """
         if self.banned(frame.channel, frame.sender):
             self.rejected.append((frame.sender, frame.channel, "banned"))
             raise PermissionError(
                 f"node {frame.sender!r} is banned on channel {frame.channel}")
+        index = None
+        if self.spool is not None:
+            index = self.spool.append(frame.channel, frame)
         n = 0
         for node_id, q in list(self._subs.get(frame.channel, {}).items()):
             if node_id == frame.sender:
                 continue
             q.put(frame)
             n += 1
+        if index is not None:
+            # Live recipients already got the frame: advance their cursors
+            # past this entry so a rejoin never duplicates it. The sender's
+            # cursor advances too (drain skips its own frames anyway).
+            for node_id in list(self._subs.get(frame.channel, {})):
+                self.spool.mark_delivered(frame.channel, node_id, index)
         self.delivered += n
         return n
 
