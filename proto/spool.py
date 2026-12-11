@@ -41,6 +41,7 @@ import os
 from pathlib import Path
 
 from .framing import Frame, decode_frame, encode_frame
+from .ttlog import log_event
 
 
 class SpoolError(RuntimeError):
@@ -73,7 +74,10 @@ class Spool:
         with open(self._log_path(channel), "a", encoding="ascii") as fh:
             fh.write(wire + "\n")
             fh.flush()
-        return self.count(channel) - 1
+        index = self.count(channel) - 1
+        log_event("spool.append", channel=channel, index=index,
+                  sender=frame.sender, seq=frame.seq, bytes=len(wire))
+        return index
 
     def mark_delivered(self, channel: int, node_id: str, index: int) -> None:
         """Advance node_id's cursor to index (never backwards)."""
@@ -100,6 +104,8 @@ class Spool:
                 out.append(frame)
         if len(entries) > cursor + 1:
             self.mark_delivered(channel, node_id, len(entries) - 1)
+        if out:
+            log_event("spool.drain", channel=channel, node_id=node_id, frames=len(out))
         return out
 
     def cursor(self, channel: int, node_id: str) -> int:

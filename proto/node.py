@@ -29,6 +29,8 @@ raw token ids (the transport primitive — and the rogue's weapon).
 """
 from __future__ import annotations
 
+import queue
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -39,6 +41,7 @@ from tokenizers import Tokenizer
 from .config import load_node_config
 from .framing import encode_frame, decode_frame
 from .registry import Registry, RegistryError
+from .ttlog import log_event
 
 
 class NodeError(RuntimeError):
@@ -96,22 +99,38 @@ class Node:
         ch = self.channel if channel is None else channel
         ids = self.tokenizer.encode(text).ids
         frame = encode_frame(ch, self.node_id, self._next_seq(), ids)
-        self.hub.publish(decode_frame(frame))   # publish the wire bytes, decoded
+        decoded = decode_frame(frame)   # publish the wire bytes, decoded
+        self.hub.publish(decoded)
+        log_event("node.send", node_id=self.node_id, channel=ch, seq=decoded.seq,
+                  n_tokens=len(ids), frame_bytes=len(frame), mode="text")
         return len(frame)
 
     def send_raw(self, token_ids: list, channel: int | None = None) -> int:
         """Publish raw token ids (transport primitive; rogue path)."""
         ch = self.channel if channel is None else channel
-        frame = encode_frame(ch, self.node_id, self._next_seq(), list(token_ids))
-        self.hub.publish(decode_frame(frame))
+        ids = list(token_ids)
+        frame = encode_frame(ch, self.node_id, self._next_seq(), ids)
+        decoded = decode_frame(frame)
+        self.hub.publish(decoded)
+        log_event("node.send", node_id=self.node_id, channel=ch, seq=decoded.seq,
+                  n_tokens=len(ids), frame_bytes=len(frame), mode="raw")
         return len(frame)
 
     def recv(self, timeout: float = 1.0):
         """Receive the next frame from the inbox, or None on timeout."""
         try:
-            return self.inbox.get(timeout=timeout)
-        except Exception:
+            frame = self.inbox.get(timeout=timeout)
+        except queue.Empty:
+            log_event("node.recv_timeout", node_id=self.node_id,
+                      channel=self.channel, timeout=timeout)
             return None
+        except Exception as exc:
+            log_event("node.recv_error", level="ERROR", node_id=self.node_id,
+                      channel=self.channel, error=str(exc))
+            return None
+        log_event("node.recv", node_id=self.node_id, channel=self.channel,
+                  sender=frame.sender, seq=frame.seq, n_tokens=len(frame.tokens))
+        return frame
 
     def drain(self):
         """Receive all currently-queued frames."""

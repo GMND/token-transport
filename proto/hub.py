@@ -21,6 +21,7 @@ import queue
 from dataclasses import dataclass, field
 
 from .spool import Spool
+from .ttlog import log_event
 
 
 @dataclass
@@ -71,6 +72,9 @@ class Hub:
         """Apply a quorum-signed ban record (signatures pre-verified by caller)."""
         self._bans[(record.channel, record.target)] = record
         self._subs.get(record.channel, {}).pop(record.target, None)
+        log_event("hub.ban_applied", target=record.target, channel=record.channel,
+                  quorum=list(record.quorum), reason=record.reason,
+                  issued_at=record.issued_at)
 
     # -- transport ------------------------------------------------------
     def publish(self, frame) -> int:
@@ -84,6 +88,8 @@ class Hub:
         """
         if self.banned(frame.channel, frame.sender):
             self.rejected.append((frame.sender, frame.channel, "banned"))
+            log_event("hub.publish_rejected", level="WARNING", sender=frame.sender,
+                      channel=frame.channel, seq=frame.seq, reason="banned")
             raise PermissionError(
                 f"node {frame.sender!r} is banned on channel {frame.channel}")
         index = None
@@ -102,6 +108,8 @@ class Hub:
             for node_id in list(self._subs.get(frame.channel, {})):
                 self.spool.mark_delivered(frame.channel, node_id, index)
         self.delivered += n
+        log_event("hub.publish", sender=frame.sender, channel=frame.channel,
+                  seq=frame.seq, deliveries=n, spool_index=index)
         return n
 
     def channels(self) -> dict:

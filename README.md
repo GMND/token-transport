@@ -125,11 +125,11 @@ it against a spawned server process with a real MCP client.
 |---|---|
 | `spec/SPEC.md` | **the canonical specification** (start here) |
 | `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted at spec level) |
-| `proto/` | reference implementation: framing, registry, node, hub, moderation |
+| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
 | `experiment/run_experiment.py` | the runnable 4-phase demo |
-| `test/` | 85-test suite (framing, registry, node+hub, moderation, interop pins, MCP) |
+| `test/` | behavior-test suite (framing, registry, node+hub, spool, config, moderation, interop pins, MCP, logging) |
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 
 ## Registry (tokenizer families)

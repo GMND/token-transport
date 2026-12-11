@@ -47,6 +47,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .node import verify_signature
+from .ttlog import log_event
 
 SCRIPT_THRESHOLD = 3          # distinct writing systems in one message
 RARE_COUNT = 2                # profile count below this => "rare"
@@ -174,7 +175,16 @@ class QuorumBan:
         pub = hub.public_key(complaint.channel, complaint.complainant)
         if pub is None or not verify_signature(pub, complaint.canonical(),
                                                complaint.signature):
+            log_event("moderation.complaint_rejected", level="WARNING",
+                      complainant=complaint.complainant, channel=complaint.channel,
+                      target=complaint.target,
+                      reason=("complainant not registered on channel"
+                              if pub is None
+                              else "signature verification failed"))
             return False, None
+        log_event("moderation.complaint_accepted", complainant=complaint.complainant,
+                  channel=complaint.channel, target=complaint.target,
+                  reason=complaint.reason)
         self.complaints.append(complaint)
         related = [c for c in self.complaints
                    if c.channel == complaint.channel and c.target == complaint.target]
@@ -190,6 +200,9 @@ class QuorumBan:
                 signatures=[c.signature for c in related],
                 issued_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             )
+            log_event("moderation.ban_issued", target=complaint.target,
+                      channel=complaint.channel, quorum=sorted(distinct),
+                      reason=record.reason)
             return True, record
         return True, None
 

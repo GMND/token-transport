@@ -14,6 +14,7 @@ Phases:
 from __future__ import annotations
 
 import json
+import os
 import random
 import sys
 import tempfile
@@ -22,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from proto import ttlog
 from proto.framing import decode_frame, encode_frame
 from proto.hub import Hub
 from proto.moderation import ChannelProfile, Complaint, QuorumBan
@@ -61,6 +63,12 @@ def write_node_config(tmpdir: Path, node_id: str) -> Path:
 
 def main() -> int:
     random.seed(42)  # reproducible rogue traffic
+    # Opt-in structured logging (ROADMAP A3): TT_LOG=<path.jsonl> writes
+    # every node/hub/spool/moderation event of the run as JSONL. Unset =
+    # silent (the default; demo runs stay side-effect free unless opted in).
+    log_path = os.environ.get("TT_LOG")
+    if log_path:
+        ttlog.configure("INFO", log_path)
     registry = Registry(REGISTRY_PATH)
     hub = Hub()
     failures = []
