@@ -1,0 +1,20 @@
+# spec/
+
+**Start here: [`SPEC.md`](SPEC.md) is the single canonical specification**
+(canonical v1.0, 2026-12-11). It consolidates everything below into one
+self-contained normative document; where they disagree, SPEC.md wins.
+
+The versioned files are kept as historical records (audit trail + full
+rationale/citations/measurements):
+
+| File | What it is |
+|---|---|
+| `v0.1.md` | Original prototype spec (wire format `0x01`, registry, moderation baseline) |
+| `v0.2.md` | Registry revision, **adopted** 2026-12-10 (`registry_version` 0.2, `vocab_sha256` on all entries) |
+| `v0.2.1.md` | Text revision: security considerations (T1–T6, G1–G6) + join-path convention |
+| `v0.3.md` | Wire-level sender auth + anti-replay (`0x02`) — full draft with rationale; **adopted at spec level 2026-12-11**, implementation pending (tracked increment #17) |
+
+Status snapshot: **implemented today** = wire `0x01` + registry `0.2` +
+peer-evaluated quorum bans + MCP access layer (`tt_mcp/`).
+**Adopted, implementation pending** = wire `0x02` signed manifests
+(SPEC.md Part II).

@@ -1,0 +1,135 @@
+"""MCP server for token-transport (stdio transport).
+
+Exposes a TransportSession as four MCP tools — join / send / receive / status —
+so any MCP-capable agent framework can drive the token-level transport
+(spec: spec/SPEC.md; wire format v0.1, registry v0.2).
+
+Run:
+    python -m tt_mcp --registry registry/registry.json [--node-config cfg.json]
+
+All protocol/log messages go to stderr — stdout is the MCP channel.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .session import TransportSession
+
+SERVER_NAME = "token-transport"
+SERVER_INSTRUCTIONS = (
+    "Token-level transport for open-weight LLM agents. Join a channel with a "
+    "registry-pinned tokenizer (join), exchange raw token IDs (send/receive — "
+    "bit-exact, no re-tokenization), inspect the session (status). Every tool "
+    "returns a JSON object; failures return {\"error\": ...} instead of raising."
+)
+
+
+def build_server(session: TransportSession):
+    """Create the MCPServer wiring around a session (import checked lazily
+    so the session core stays MCP-free)."""
+    try:
+        from mcp.server.mcpserver import MCPServer
+    except ModuleNotFoundError as e:  # pragma: no cover
+        raise SystemExit(
+            "the MCP SDK is required for the server: "
+            "pip install 'token-transport[mcp]'"
+        ) from e
+
+    server = MCPServer(
+        name=SERVER_NAME,
+        version=__version__,
+        instructions=SERVER_INSTRUCTIONS,
+    )
+
+    @server.tool(
+        name="join",
+        description=(
+            "Join the transport as a node: verifies the tokenizer file "
+            "against the registry SHA-256 pin for `family`, generates an "
+            "Ed25519 identity and registers with the hub on the family "
+            "channel. Replaces any previously joined node."
+        ),
+    )
+    async def join(node_id: str, family: str, tokenizer_path: str) -> dict:
+        return await asyncio.to_thread(
+            session.join, node_id, family, tokenizer_path)
+
+    @server.tool(
+        name="send",
+        description=(
+            "Publish a message on the joined channel. Provide exactly one of "
+            "`text` (tokenized with the family tokenizer) or `token_ids` "
+            "(raw ids — the transport primitive). Returns frame size and seq."
+        ),
+    )
+    async def send(text: str | None = None, token_ids: list[int] | None = None) -> dict:
+        return await asyncio.to_thread(session.send, text, token_ids)
+
+    @server.tool(
+        name="receive",
+        description=(
+            "Wait for incoming frames on the joined channel; returns "
+            "{\"messages\": [...]} with decoded text + token ids + sender/seq "
+            "per frame. Waits up to `timeout` seconds for the first frame, "
+            "then drains up to `count`. Empty messages = nothing arrived yet."
+        ),
+    )
+    async def receive(count: int = 1, timeout: float = 1.0) -> dict:
+        got = await asyncio.to_thread(session.receive, count, timeout)
+        if isinstance(got, dict) and "error" in got:   # error contract passthrough
+            return got
+        return {"messages": got}                        # uniform object contract
+
+    @server.tool(
+        name="status",
+        description=(
+            "Session state: joined node identity (id/family/channel/key/seq), "
+            "counters, registry families with hash pins, hub channels and "
+            "delivery/rejection counts."
+        ),
+    )
+    async def status() -> dict:
+        return session.status()
+
+    return server
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(
+        prog="token-transport-mcp",
+        description=(
+            "MCP server (stdio) for token-transport: bit-exact token-ID "
+            "exchange between agents that share a tokenizer family."
+        ),
+    )
+    ap.add_argument("--registry", default=None,
+                    help="path to registry.json (default: ./registry/registry.json)")
+    ap.add_argument("--node-config", default=None,
+                    help="node config JSON to auto-join at startup")
+    ap.add_argument("--version", action="version", version=f"token-transport {__version__}")
+    args = ap.parse_args(argv)
+
+    registry_path = Path(args.registry) if args.registry else Path.cwd() / "registry" / "registry.json"
+    if not registry_path.exists():
+        ap.error(f"registry not found: {registry_path} (pass --registry)")
+
+    session = TransportSession(registry_path)
+
+    if args.node_config:
+        result = session.join_from_config(args.node_config)
+        if "error" in result:
+            ap.error(f"auto-join failed: {result['error']}")
+        print(f"[token-transport-mcp] joined as {result['node_id']!r} "
+              f"on channel {result['channel']} ({result['family']})",
+              file=sys.stderr)
+
+    build_server(session).run()  # stdio
+
+
+if __name__ == "__main__":
+    main()

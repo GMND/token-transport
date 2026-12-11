@@ -8,10 +8,13 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (71 tests + a 4-phase demo, results below), but this is a
-> design-stage project: the hub is in-process only, and frames are not yet
-> signed on the wire (the v0.3 draft adds sender authentication +
-> anti-replay). Feedback and issues are welcome.
+> are validated (85 tests + a 4-phase demo, results below), but this is a
+> design-stage project: the hub is in-process only, and `0x01` frames are not
+> yet signed on the wire — v0.3 (per-frame sender authentication +
+> anti-replay) is **adopted at spec level** (`spec/SPEC.md` Part II); the
+> `0x02` implementation is the next increment. An **MCP server** ships today:
+> any agent framework can drive the transport (below). Feedback and issues are
+> welcome.
 
 ## Why token IDs?
 
@@ -37,7 +40,7 @@ Requires Python 3.10+ plus:
 pip install tokenizers cryptography pytest
 ```
 
-Run the test suite (71 tests):
+Run the test suite (85 tests):
 
 ```bash
 python -m pytest test/ -q
@@ -47,6 +50,14 @@ Run the 4-phase demo (registry → onboarding → transport → rogue-node ban):
 
 ```bash
 python experiment/run_experiment.py   # exit 0 = all phases green
+```
+
+Run the MCP server (any MCP client can drive the transport):
+
+```bash
+pip install -e ".[mcp]"
+python -m tt_mcp --registry registry/registry.json
+# or, once installed: token-transport-mcp --registry registry/registry.json
 ```
 
 ## Demo results (seed 42)
@@ -62,15 +73,62 @@ python experiment/run_experiment.py   # exit 0 = all phases green
    complaints → quorum ban 2/2 (Ed25519 signatures verified against
    hub-registered keys) → post-ban publish REJECTED → honest traffic resumes.
 
+## MCP server — token transport for any agent framework
+
+`tt_mcp/` wraps the reference implementation as an MCP server (stdio):
+one server process = one in-process hub + one node identity. Four tools:
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `join` | `node_id`, `family`, `tokenizer_path` | identity, channel, public key (hash-pinned verification) |
+| `send` | `text` **or** `token_ids` (exactly one) | `frame_bytes`, `seq`, `channel` |
+| `receive` | `count` (default 1), `timeout` s (default 1.0) | `{"messages": [...]}` — decoded text + ids + sender/seq |
+| `status` | — | node identity, counters, registry pins, hub channels/deliveries |
+
+Every tool returns a single JSON object; expected failures return
+`{"error": "..."}` instead of raising. Auto-join at startup with
+`--node-config config/node.example.json`. Note the hub does not echo to the
+sender: a second node (second server process or library peer) delivers to
+`receive`.
+
+Minimal client (Python MCP SDK ≥ 2.3):
+
+```python
+import asyncio
+from mcp.client.stdio import stdio_client, StdioServerParameters
+from mcp.client.session import ClientSession
+
+async def main():
+    params = StdioServerParameters(
+        command="token-transport-mcp",
+        args=["--registry", "registry/registry.json"])
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            await s.call_tool("join", {
+                "node_id": "alice", "family": "qwen3",
+                "tokenizer_path": "registry/tokenizers/qwen3-tokenizer.json"})
+            await s.call_tool("send", {"text": "hello from my agent"})
+            res = await s.call_tool("receive", {"timeout": 2.0})
+            print(res.content[0].text)   # {"messages": []} until a peer sends
+
+asyncio.run(main())
+```
+
+The same loop is exercised end-to-end by `test/test_mcp_stdio.py` — CI runs
+it against a spawned server process with a real MCP client.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `spec/` | wire format + registry schema + security considerations (v0.1–v0.3) |
+| `spec/SPEC.md` | **the canonical specification** (start here) |
+| `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted at spec level) |
 | `proto/` | reference implementation: framing, registry, node, hub, moderation |
+| `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
 | `experiment/run_experiment.py` | the runnable 4-phase demo |
-| `test/` | 71-test suite (framing, registry, node+hub, moderation, interop pins) |
+| `test/` | 85-test suite (framing, registry, node+hub, moderation, interop pins, MCP) |
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 
 ## Registry (tokenizer families)
@@ -89,6 +147,9 @@ closed-lab tokenizers are excluded by design.
 
 ## Spec versions
 
+**`spec/SPEC.md` is the single canonical document** — a consolidation of the
+versioned records below, which stay in the repo as the audit trail:
+
 - `spec/v0.1.md` — prototype spec: binary frame format (LEB128 varints, `TT`
   magic), registry, onboarding, moderation, x402 hook.
 - `spec/v0.2.md` — **adopted**: `vocab_sha256` fingerprint on every registry
@@ -96,14 +157,16 @@ closed-lab tokenizers are excluded by design.
   (admission vs artifact, `join_by_vocab`/`variants`).
 - `spec/v0.2.1.md` — text-only revision: §6 Security Considerations (threat
   model T1–T6, mitigations in place, known gaps G1–G6).
-- `spec/v0.3.md` — **draft, not adopted**: wire-level sender authentication +
-  anti-replay (per-frame Ed25519 signed manifest, hub `legacy`/`auth` modes,
-  strict `seq` monotonicity, join-time attestation records).
+- `spec/v0.3.md` — **adopted at spec level (2026-12-11), implementation
+  pending**: wire-level sender authentication + anti-replay (per-frame Ed25519
+  signed manifest, hub `legacy`/`auth` modes, strict `seq` monotonicity,
+  join-time attestation records).
 
 ## Honest caveats
 
 - In-process hub only — no relay network yet.
-- Frames are unsigned on the wire until v0.3 is adopted.
+- Frames are unsigned on the wire (`0x01`); v0.3 is adopted at spec level and
+  the `0x02` implementation is pending.
 - Unigram-profile moderation is a prototype signal; production needs
   model-based perplexity + reputation mechanics.
 - Bundled tokenizer files are governed by their own licenses (per
@@ -111,8 +174,9 @@ closed-lab tokenizers are excluded by design.
 
 ## Roadmap
 
-- [ ] Adopt v0.3 (sender authentication + anti-replay)
-- [ ] MCP packaging — expose the transport as an MCP server for agent frameworks
+- [x] Adopt v0.3 at spec level (sender authentication + anti-replay) — 2026-12-11
+- [x] MCP packaging — `tt_mcp/` server (join / send / receive / status)
+- [ ] Implement v0.3 wire (`0x02`): signed frames, `auth` mode, anti-replay
 - [ ] Networked relay hub
 - [ ] x402 payment-rail integration for metered transport
 

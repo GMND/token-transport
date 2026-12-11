@@ -14,8 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install dependencies
-        run: pip install tokenizers cryptography pytest
+      - name: Install package + dependencies (editable, incl. MCP extra)
+        run: python -m pip install -e ".[test,mcp]"
       - name: Run test suite
         run: python -m pytest test/ -q
       - name: Run demo experiment
