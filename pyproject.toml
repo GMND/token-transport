@@ -19,6 +19,7 @@ test = ["pytest>=8"]
 mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
+token-transport = "proto.cli:main"
 token-transport-mcp = "tt_mcp.server:main"
 
 [tool.setuptools]

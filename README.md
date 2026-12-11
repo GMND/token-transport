@@ -41,7 +41,7 @@ Requires Python 3.10+ plus:
 pip install tokenizers cryptography pytest
 ```
 
-Run the test suite (85 tests):
+Run the test suite:
 
 ```bash
 python -m pytest test/ -q
@@ -51,6 +51,15 @@ Run the 4-phase demo (registry → onboarding → transport → rogue-node ban):
 
 ```bash
 python experiment/run_experiment.py   # exit 0 = all phases green
+```
+
+Run the CLI (a scriptable command loop over one session):
+
+```bash
+python -m proto.cli --registry registry/registry.json
+# or, once installed: token-transport
+# stdin commands: join <config.json> | send <text...> | send --tokens ID...
+#                 recv [count] [timeout] | status | exit  (one JSON object each)
 ```
 
 Run the MCP server (any MCP client can drive the transport):
