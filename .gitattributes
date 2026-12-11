@@ -1,3 +1,5 @@
-# Tokenizer files are hash-pinned data (registry.json sha256) — never touch line endings.
-registry/tokenizers/*.json -text
+# Hash-pinned tokenizer data: store exact bytes, never normalize line endings.
+# The registry pins are sha256 of the exact official files (qwen4 is CRLF).
+# NOTE: the LAST matching pattern wins in gitattributes, so -text MUST come after * text=auto.
 * text=auto
+registry/tokenizers/*.json -text
