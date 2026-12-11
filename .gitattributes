@@ -1,0 +1,3 @@
+# Tokenizer files are hash-pinned data (registry.json sha256) — never touch line endings.
+registry/tokenizers/*.json -text
+* text=auto
