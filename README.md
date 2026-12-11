@@ -173,14 +173,6 @@ versioned records below, which stay in the repo as the audit trail:
 - Bundled tokenizer files are governed by their own licenses (per
   `registry/registry.json`).
 
-## Roadmap
-
-- [x] Adopt v0.3 at spec level (sender authentication + anti-replay) — 2026-12-11
-- [x] MCP packaging — `tt_mcp/` server (join / send / receive / status)
-- [ ] Implement v0.3 wire (`0x02`): signed frames, `auth` mode, anti-replay
-- [ ] Networked relay hub
-- [ ] x402 payment-rail integration for metered transport
-
 ## License
 
 Apache-2.0 — see `LICENSE`. Bundled tokenizer files are governed by their own
