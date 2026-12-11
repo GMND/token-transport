@@ -26,6 +26,17 @@ Join procedure:
 
 A node can send either text (tokenized with its family tokenizer) or
 raw token ids (the transport primitive — and the rogue's weapon).
+
+Signing (spec v0.3, ROADMAP A5.2): every node holds the Ed25519 identity
+key registered with the hub at join time. ``sign_frame(prefix)`` signs a
+frame signature base (spec v0.3 §2.2: the exact transmitted prefix, built
+by ``proto.framing.frame_v2_prefix``). ``send(..., signed=True)`` — or a
+channel marked "strict" via ``set_channel_mode`` — emits a v0.2
+signed-manifest frame; the signature covers exactly the bytes that go on
+the wire. Hub-side enforcement of strict channels (signature check,
+replay protection, ``auth``-mode rejection of 0x01 frames) is ROADMAP
+A5.3; until then signing is client-side, and legacy channels keep the
+v0.1 wire untouched.
 """
 from __future__ import annotations
 
@@ -39,7 +50,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from tokenizers import Tokenizer
 
 from .config import load_node_config
-from .framing import encode_frame, decode_frame
+from .framing import (VERSION_V2, decode_frame, encode_frame,
+                      encode_frame_v2, frame_v2_prefix)
 from .registry import Registry, RegistryError
 from .ttlog import log_event
 
@@ -68,6 +80,7 @@ class Node:
         self.hub = hub
         self.channel = channel
         self._seq = seq
+        self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client-side view)
         self.inbox = hub.join(node_id, channel, self.public_key_hex)
 
     # -- onboarding -----------------------------------------------------
@@ -89,31 +102,86 @@ class Node:
     def sign(self, message: bytes) -> str:
         return self.identity.sign(message).hex()
 
+    def sign_frame(self, prefix: bytes) -> str:
+        """Sign a frame signature base; returns the hex signature (A5.2).
+
+        Per spec v0.3 §2.2 the signature base is the exact transmitted
+        prefix — everything before the trailing ``sig_len`` + signature
+        block (``proto.framing.frame_v2_prefix`` builds it). Reuses
+        ``sign``; the hub verifies against the key registered at join time
+        (enforcement is ROADMAP A5.3).
+        """
+        return self.sign(bytes(prefix))
+
+    # -- channel modes (client-side send view; hub enforcement is A5.3) ----
+    def set_channel_mode(self, channel: int, mode: str) -> None:
+        """Set the send mode for one channel.
+
+        "strict" (ROADMAP A5.3 wording; spec v0.3 §3.1 calls it "auth" —
+        both normalize to "strict") signs every frame on that channel as a
+        v0.2 manifest; "legacy" keeps the v0.1 wire. Default: "legacy".
+        """
+        if mode in ("strict", "auth"):
+            self._channel_modes[channel] = "strict"
+        elif mode == "legacy":
+            self._channel_modes[channel] = "legacy"
+        else:
+            raise ValueError(
+                f"unknown channel mode {mode!r} (expected strict|auth|legacy)")
+
+    def channel_mode(self, channel: int) -> str:
+        """Current send mode for a channel ("legacy" unless set)."""
+        return self._channel_modes.get(channel, "legacy")
+
     # -- transport ----------------------------------------------------------
     def _next_seq(self) -> int:
         self._seq += 1
         return self._seq
 
-    def send(self, text: str, channel: int | None = None) -> int:
-        """Tokenize text with the family tokenizer and publish. Returns frame size."""
+    def _encode(self, channel: int, ids: list, do_sign: bool) -> bytes:
+        """Wire bytes for (channel, ids): v0.1 by default, v0.2 signed
+        manifest when ``do_sign``. The signature covers the EXACT prefix
+        that goes on the wire (frame_v2_prefix == head of encode_frame_v2;
+        pinned byte-for-byte in test/test_node_signing.py)."""
+        seq = self._next_seq()
+        if not do_sign:
+            return encode_frame(channel, self.node_id, seq, ids)
+        prefix = frame_v2_prefix(channel, self.node_id, seq, ids)
+        return encode_frame_v2(channel, self.node_id, seq, ids,
+                               bytes.fromhex(self.sign_frame(prefix)))
+
+    def send(self, text: str, channel: int | None = None,
+             signed: bool = False) -> int:
+        """Tokenize text with the family tokenizer and publish. Returns frame size.
+
+        ``signed=True`` emits a v0.2 signed-manifest frame; channels in
+        "strict" mode sign automatically (A5.2).
+        """
         ch = self.channel if channel is None else channel
         ids = self.tokenizer.encode(text).ids
-        frame = encode_frame(ch, self.node_id, self._next_seq(), ids)
+        frame = self._encode(ch, ids, signed or self.channel_mode(ch) == "strict")
         decoded = decode_frame(frame)   # publish the wire bytes, decoded
         self.hub.publish(decoded)
         log_event("node.send", node_id=self.node_id, channel=ch, seq=decoded.seq,
-                  n_tokens=len(ids), frame_bytes=len(frame), mode="text")
+                  n_tokens=len(ids), frame_bytes=len(frame), mode="text",
+                  signed=decoded.version == VERSION_V2)
         return len(frame)
 
-    def send_raw(self, token_ids: list, channel: int | None = None) -> int:
-        """Publish raw token ids (transport primitive; rogue path)."""
+    def send_raw(self, token_ids: list, channel: int | None = None,
+                 signed: bool = False) -> int:
+        """Publish raw token ids (transport primitive; rogue path).
+
+        ``signed=True`` emits a v0.2 signed-manifest frame; channels in
+        "strict" mode sign automatically (A5.2).
+        """
         ch = self.channel if channel is None else channel
         ids = list(token_ids)
-        frame = encode_frame(ch, self.node_id, self._next_seq(), ids)
+        frame = self._encode(ch, ids, signed or self.channel_mode(ch) == "strict")
         decoded = decode_frame(frame)
         self.hub.publish(decoded)
         log_event("node.send", node_id=self.node_id, channel=ch, seq=decoded.seq,
-                  n_tokens=len(ids), frame_bytes=len(frame), mode="raw")
+                  n_tokens=len(ids), frame_bytes=len(frame), mode="raw",
+                  signed=decoded.version == VERSION_V2)
         return len(frame)
 
     def recv(self, timeout: float = 1.0):

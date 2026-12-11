@@ -127,21 +127,34 @@ def encode_frame(channel: int, sender: str, seq: int, tokens: list) -> bytes:
     return _encode_prefix(VERSION, channel, sender, seq, tokens)
 
 
+def frame_v2_prefix(channel: int, sender: str, seq: int,
+                    tokens: list) -> bytes:
+    """The v0.2 signature base (spec v0.3 section 2.2): the exact prefix
+    that is transmitted before the trailing ``sig_len`` + signature block.
+
+    Sign THESE bytes (``Node.sign_frame``, ROADMAP A5.2); the full frame is
+    ``prefix + bytes([SIG_LEN]) + signature``. ``encode_frame_v2`` frames
+    the same prefix, so "what you sign" is byte-identical to "what goes on
+    the wire" by construction (pinned in test/test_node_signing.py).
+    """
+    return _encode_prefix(VERSION_V2, channel, sender, seq, tokens)
+
+
 def encode_frame_v2(channel: int, sender: str, seq: int, tokens: list,
                     signature: bytes) -> bytes:
     """Encode a v0.2 signed-manifest frame (spec v0.3 section 2.1).
 
     Layout: the v0.1 body with version byte 0x02, then sig_len (0x40) and
-    the 64-byte Ed25519 signature. The caller signs the PREFIX (everything
-    before the trailing 65 bytes of the result) — this function frames, it
-    does not sign (Node signing wires up in ROADMAP A5.2).
+    the 64-byte Ed25519 signature. The signature base is ``frame_v2_prefix
+    (...)`` — the transmitted prefix itself; node-side signing is wired in
+    ROADMAP A5.2 (``Node.sign_frame``). This function frames, it does not
+    sign.
     """
     sig = bytes(signature)
     if len(sig) != SIG_LEN:
         raise FrameError(
             f"signature must be exactly {SIG_LEN} bytes, got {len(sig)}")
-    prefix = _encode_prefix(VERSION_V2, channel, sender, seq, tokens)
-    return prefix + bytes([SIG_LEN]) + sig
+    return frame_v2_prefix(channel, sender, seq, tokens) + bytes([SIG_LEN]) + sig
 
 
 def decode_frame(data: bytes) -> Frame:
