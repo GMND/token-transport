@@ -1,7 +1,8 @@
-"""Binary frame codec for token-ID transport (spec v0.1 section 3).
+"""Binary frame codec for token-ID transport (spec v0.1 section 3, v0.3 section 2).
 
 Frame layout (multi-byte integers are LEB128 varints):
 
+    v0.1 (version byte 0x01):
     magic      2 bytes   b"TT"
     version    1 byte    0x01
     channel    varint    channel id (shard key = tokenizer family)
@@ -11,9 +12,29 @@ Frame layout (multi-byte integers are LEB128 varints):
     n_tokens   varint    number of token ids
     tokens     varint*   token ids
 
+    v0.2 (version byte 0x02, spec v0.3 section 2.1) appends a trailing
+    signature block to the same body:
+    sig_len    1 byte    must be 0x40 (64)
+    signature  64 bytes  Ed25519 signature over the prefix (magic ... tokens)
+
+    The signature base is the transmitted prefix itself — everything before
+    sig_len — with no canonicalization (spec v0.3 section 2.2). The trailing
+    placement keeps the frame self-delimiting: a v0.1-only decoder fails
+    safely at the version byte before misparsing anything, and a v0.2 decode
+    rejects trailing bytes so the signature base stays unambiguous.
+
 Design goals (issue #7 v0.1 sketch): bit-exact token transport, minimal
 overhead, no parsing, no markdown. The frame carries ONLY token ids —
 text never appears on the wire within a family channel.
+
+The 0x02 addition is strictly additive (ROADMAP A5.1): encode_frame emits
+byte-identical v0.1 output as before, and decode_frame dispatches on the
+version byte (0x01 legacy path, 0x02 signed-manifest path, anything else
+FrameError). Signature VERIFICATION is not done here — that is the hub/node
+job (ROADMAP A5.2/A5.3); this layer guarantees the layout, the sig_len pin,
+and that a decoded v0.2 Frame carries (channel, sender, seq, tokens,
+signature) for the verifier. Re-encoding a v0.2 Frame must preserve both
+version and signature (spool integration: A5.3).
 """
 from __future__ import annotations
 
@@ -22,6 +43,8 @@ from dataclasses import dataclass
 
 MAGIC = b"TT"
 VERSION = 1
+VERSION_V2 = 2
+SIG_LEN = 0x40  # Ed25519 signatures are 64 bytes (spec v0.3 section 2.1)
 
 
 class FrameError(ValueError):
@@ -59,21 +82,17 @@ def read_varint(stream) -> int:
             raise FrameError("varint too long")
 
 
-@dataclass
-class Frame:
-    channel: int
-    sender: str
-    seq: int
-    tokens: list
+def _encode_prefix(version: int, channel: int, sender: str, seq: int,
+                   tokens: list) -> bytes:
+    """magic + version + channel + sender + seq + tokens.
 
-    def size(self) -> int:
-        return len(encode_frame(self.channel, self.sender, self.seq, self.tokens))
-
-
-def encode_frame(channel: int, sender: str, seq: int, tokens: list) -> bytes:
+    Shared by both wire versions: the v0.2 signature base IS these bytes
+    (spec v0.3 section 2.2), so one builder keeps v0.1 bit-exact and makes
+    "prefix == transmitted bytes" true by construction.
+    """
     buf = bytearray()
     buf += MAGIC
-    buf.append(VERSION)
+    buf.append(version)
     write_varint(buf, channel)
     sender_b = sender.encode("utf-8")
     if len(sender_b) > 255:
@@ -87,15 +106,66 @@ def encode_frame(channel: int, sender: str, seq: int, tokens: list) -> bytes:
     return bytes(buf)
 
 
+@dataclass
+class Frame:
+    channel: int
+    sender: str
+    seq: int
+    tokens: list
+    version: int = VERSION    # wire version (0x01 legacy, 0x02 signed manifest)
+    signature: bytes = b""    # v0.2 only: Ed25519 signature over the prefix
+
+    def size(self) -> int:
+        if self.version == VERSION_V2:
+            return len(encode_frame_v2(self.channel, self.sender, self.seq,
+                                       self.tokens, self.signature))
+        return len(encode_frame(self.channel, self.sender, self.seq, self.tokens))
+
+
+def encode_frame(channel: int, sender: str, seq: int, tokens: list) -> bytes:
+    """Encode a v0.1 frame (byte-identical to the pre-0x02 codec)."""
+    return _encode_prefix(VERSION, channel, sender, seq, tokens)
+
+
+def encode_frame_v2(channel: int, sender: str, seq: int, tokens: list,
+                    signature: bytes) -> bytes:
+    """Encode a v0.2 signed-manifest frame (spec v0.3 section 2.1).
+
+    Layout: the v0.1 body with version byte 0x02, then sig_len (0x40) and
+    the 64-byte Ed25519 signature. The caller signs the PREFIX (everything
+    before the trailing 65 bytes of the result) — this function frames, it
+    does not sign (Node signing wires up in ROADMAP A5.2).
+    """
+    sig = bytes(signature)
+    if len(sig) != SIG_LEN:
+        raise FrameError(
+            f"signature must be exactly {SIG_LEN} bytes, got {len(sig)}")
+    prefix = _encode_prefix(VERSION_V2, channel, sender, seq, tokens)
+    return prefix + bytes([SIG_LEN]) + sig
+
+
 def decode_frame(data: bytes) -> Frame:
+    """Decode a wire frame, dispatching on the version byte.
+
+    0x01 -> legacy path (semantics unchanged); 0x02 -> signed-manifest path
+    (sig_len must be 0x40, exactly 64 signature bytes, nothing trailing);
+    any other version -> FrameError("unsupported version N").
+    """
     stream = io.BytesIO(data)
     if stream.read(2) != MAGIC:
         raise FrameError("bad magic")
     version = stream.read(1)
     if not version:
         raise FrameError("truncated frame")
-    if version[0] != VERSION:
-        raise FrameError(f"unsupported version {version[0]}")
+    if version[0] == VERSION:
+        return _decode_v1(stream)
+    if version[0] == VERSION_V2:
+        return _decode_v2(stream)
+    raise FrameError(f"unsupported version {version[0]}")
+
+
+def _decode_v1(stream) -> Frame:
+    """Legacy body parse (unchanged; trailing bytes stay tolerated)."""
     channel = read_varint(stream)
     sender_len = stream.read(1)
     if not sender_len:
@@ -105,3 +175,29 @@ def decode_frame(data: bytes) -> Frame:
     n = read_varint(stream)
     tokens = [read_varint(stream) for _ in range(n)]
     return Frame(channel=channel, sender=sender, seq=seq, tokens=tokens)
+
+
+def _decode_v2(stream) -> Frame:
+    """Signed-manifest body parse (spec v0.3 section 2.2)."""
+    channel = read_varint(stream)
+    sender_len = stream.read(1)
+    if not sender_len:
+        raise FrameError("truncated frame")
+    sender = stream.read(sender_len[0]).decode("utf-8")
+    seq = read_varint(stream)
+    n = read_varint(stream)
+    tokens = [read_varint(stream) for _ in range(n)]
+    sig_len = stream.read(1)
+    if not sig_len:
+        raise FrameError("truncated frame")
+    if sig_len[0] != SIG_LEN:
+        raise FrameError(f"bad sig_len {sig_len[0]}: expected {SIG_LEN} (0x40)")
+    signature = stream.read(SIG_LEN)
+    if len(signature) != SIG_LEN:
+        raise FrameError("truncated frame")
+    if stream.read(1):
+        # 0x02 frames are self-delimiting: bytes after the signature would
+        # make the signature base ambiguous — reject instead of ignoring.
+        raise FrameError("trailing bytes after signature")
+    return Frame(channel=channel, sender=sender, seq=seq, tokens=tokens,
+                 version=VERSION_V2, signature=signature)
