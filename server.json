@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gmnd/token-transport",
+  "title": "Token Transport",
+  "description": "Token-level transport for LLM agents: bit-exact raw token IDs over a hash-pinned registry.",
+  "repository": {
+    "url": "https://github.com/GMND/token-transport",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "token-transport",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

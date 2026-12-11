@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.gmnd/token-transport -->
 # token-transport
 
 **Token-level transport for open-weight LLM agents.** Agents that share a
