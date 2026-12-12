@@ -59,7 +59,7 @@ class BanRecord:
 
     ``quorum`` lists the node ids that filed the confirming complaints;
     ``signatures`` holds the hex Ed25519 signature over each complaint
-    (spec v0.1 §7 — a ban is only as strong as its quorum proof).
+    (spec v0.1 §5 — a ban is only as strong as its quorum proof).
     """
 
     target: str
@@ -110,7 +110,7 @@ def _verify_frame_signature(public_key_hex: str, frame) -> bool:
 class Hub:
     """In-process relay hub: routes frames per channel and enforces policy.
 
-    Routing (spec v0.1 §3-4): ``publish`` delivers a frame to every
+    Routing (spec/SPEC.md Part I sections 4-5): ``publish`` delivers a frame to every
     subscriber on its channel except the sender; ``join`` registers a
     node and returns its inbox. Policy: the quorum ban list plus optional
     strict-channel enforcement (ROADMAP A5.3; spec v0.3 §8.2/§9 — see the

@@ -89,7 +89,7 @@ class TestChannelModes(_NodeTestCase):
         self.assertEqual(self.alice.channel_mode(1001), "legacy")
 
     def test_set_channel_mode_strict_auth_alias_legacy(self):
-        """'auth' (spec 3.1) and 'strict' (ROADMAP A5.3) normalize to strict."""
+        """'auth' (spec v0.3 §3.1) and 'strict' (ROADMAP A5.3) normalize to strict."""
         self.alice.set_channel_mode(1001, "strict")
         self.assertEqual(self.alice.channel_mode(1001), "strict")
         self.alice.set_channel_mode(1002, "auth")

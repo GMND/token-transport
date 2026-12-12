@@ -1,4 +1,4 @@
-"""Node: the unit that joins the network (spec v0.1 sections 2 and 5).
+"""Node: the unit that joins the network (spec v0.1 sections 2 and 4).
 
 Onboarding is deliberately trivial — the Fidonet lesson from issue #7
 (round 3): "joining a node must be trivial — one config file plus a

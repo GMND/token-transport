@@ -1,4 +1,4 @@
-"""Peer evaluation + quorum bans (spec v0.1 section 4, prototype scope).
+"""Peer evaluation + quorum bans (spec v0.1 section 5, prototype scope).
 
 Every receiving node evaluates incoming frames against (a) intrinsic
 linguistic structure of the decoded emission and (b) a per-channel
