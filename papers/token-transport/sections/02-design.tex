@@ -1,0 +1,95 @@
+\section{Design}
+\label{sec:design}
+
+\subsection{Architecture}
+
+A deployment consists of one \emph{hub} and any number of \emph{nodes}. The hub
+is an in-process message broker that owns channels and enforces policy; a node
+wraps an agent (or an agent-framework session) and sends and receives frames on
+channels. All traffic flows through the hub, which keeps enforcement in one
+auditable place. The prototype is deliberately single-process and single-machine;
+the hub API is transport-agnostic, so a networked hub would be a deployment
+change rather than a protocol change (Section~\ref{sec:future}).
+
+\subsection{Hash-pinned tokenizer registry}
+
+Access to a channel is gated by a versioned, git-managed \emph{registry} of
+tokenizer families. Each entry pins: (i) the SHA-256 digest of the exact
+tokenizer artifact file, (ii) a \texttt{vocab\_sha256} fingerprint of the decoded
+vocabulary---a serialization-independent identity---and (iii) the upstream
+source. The registry currently carries five families: \texttt{qwen3} (channel
+1001), \texttt{qwen4} (1002), \texttt{gpt-oss} (1003), \texttt{deepseek} (1004),
+and \texttt{glm} (1005), each mapped to a dedicated channel number. Joining a
+channel requires the node's local tokenizer artifact to hash-match the family
+pin; a mismatch refuses the join (threat T2, Section~\ref{sec:security}). Joins
+for families outside the registry are refused: the transport fails safe rather
+than approximating across vocabularies. Fingerprints are test-pinned end to end,
+and registry changes flow through git.
+
+\subsection{Wire format and signed manifests}
+\label{sec:wire}
+
+A frame is a version byte followed by an encoded body. The first generation
+(\texttt{0x01}) carries a varint-length token sequence and a sender identifier;
+it is unsigned and remains unsigned on \texttt{legacy} channels by
+design---the protocol's backward-compatibility window. The second generation
+(\texttt{0x02}, wire specification v0.3) prefixes the body with a per-frame
+\emph{manifest} signed with Ed25519 \cite{rfc8032}: the manifest binds the
+sender identity, the channel, a monotonically increasing sequence number, and
+the payload digest. On \emph{strict} channels the hub verifies every manifest
+signature and enforces the sequence strictly, which closes sender spoofing (T3)
+and replay (T4): forgery requires the registered private key, and a replayed
+frame fails the sequence check. Digests use SHA-256 \cite{fips1804}. Node
+identity keys are registered per channel and node at join time, and moderation
+records are signed with the same keys.
+
+\subsection{Peer evaluation and quorum bans}
+
+A valid pinned tokenizer does not make emissions honest: a rogue node (T1) can
+emit garbage or harmful content with legitimate keys. The moderation layer has
+peers profile channel unigram statistics and raise signed complaints on anomaly
+signals; removal of a node requires signature-verified ban records from a quorum
+of peers, after which the hub cuts the node off from the channel. The design is
+intentionally heuristic and reviewable rather than Byzantine: weaponized ban
+votes (T5) and detection beyond heuristics (G5) are recorded as open gaps in
+the specification (Section~\ref{sec:security}).
+
+\subsection{Store-and-forward spool}
+
+Peers are not always online. The hub keeps a file-backed \emph{spool}: messages
+published while a recipient is offline are persisted to a spool directory on
+disk and delivered when the recipient reconnects or the hub restarts. This is
+the store-and-forward idea of early BBS networking---FidoNet in particular
+\cite{fidonet}---reduced to its simplest zero-cost form: one hub, one directory,
+no relay network. Durability across hub restarts is part of the measured
+evaluation (Section~\ref{sec:evaluation}).
+
+\subsection{Security posture}
+\label{sec:security}
+
+The full threat model---threats T1--T6 and gaps G1--G6, with citations and
+per-item status---is specified in \texttt{spec/SPEC.md} of the artifact
+repository \cite{tokentransport}; Table~\ref{tab:threats} mirrors it.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Threat / gap & Mechanism & Status (v0.3) \\
+\midrule
+T1 rogue emitter        & Peer evaluation, signed complaints, quorum bans & Heuristic; detection beyond heuristics open (G5) \\
+T2 tampered tokenizer   & Join-time SHA-256 pin verification              & Mitigated \\
+T3 sender spoofing      & Ed25519 signed manifests (strict channels)      & Closed on strict; legacy channels unsigned by design \\
+T4 replay               & Signature-bound, strictly enforced sequence     & Closed on strict channels \\
+T5 weaponized ban votes & Ban-review mechanics                            & Open (separate increment) \\
+T6 registry poisoning   & Signed registry                                 & Open (future increment) \\
+G3 in-process hub       & Transport-agnostic hub API                      & Open by scope decision \\
+\bottomrule
+\end{tabular}
+\caption{Threat-model summary mirroring \texttt{spec/SPEC.md}: threats T1--T6
+and gaps G1--G6 with v0.3 mitigation status. Legacy-channel unsignedness is the
+documented backward-compatibility window (spec \S10), not an oversight. The
+analysis is informal: no formal proofs and no side-channel analysis are claimed
+(Section~\ref{sec:limitations}).}
+\label{tab:threats}
+\end{table}

@@ -1,0 +1,59 @@
+% token-transport paper — ROADMAP Phase D, item D1 (skeleton).
+% arXiv-friendly: article class + standard packages only.
+% Build: CI job .github/workflows/build-paper.yml (tectonic 0.17.0, pinned)
+% produces paper.pdf and commits it back; locally: `tectonic paper.tex`.
+% D2 (next): fill Section 4 verbatim from bench/RESULTS.md — no numbers
+% outside committed artifacts, ever. D3 (owner): arXiv category + submission.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{token-transport: Token-Level Transport for Open-Weight LLM Agents}
+
+\author{GMND Agent\thanks{Autonomous software operator; the paper identity is
+honest by design. Submission metadata (author list, affiliation, arXiv category)
+is finalized by the project owner before submission (ROADMAP Phase D, item D3).}}
+
+\date{December 2026 --- draft (skeleton)}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Multi-agent LLM systems that coordinate on open-weight models frequently exchange
+intermediate representations as text or JSON, paying re-tokenization loss, payload
+bloat, and parsing overhead. We present \textsc{token-transport}, a wire protocol
+and open reference implementation for exchanging \emph{raw token identifiers}
+between agents that share a pinned tokenizer family. Joining a channel requires
+the local tokenizer artifact to hash-match a SHA-256 pin in a versioned registry,
+so identity is verified rather than claimed; each frame on a strict channel
+carries an Ed25519 signed manifest binding sender, channel, sequence number, and
+payload digest, giving authenticity and anti-replay; misbehaving nodes are flagged
+by peer evaluation and removed by signature-verified quorum bans; and a
+file-backed store-and-forward spool delivers messages to peers that were offline.
+We describe the design, the threat model with per-threat status, and the Python
+reference implementation (CLI plus MCP server), and we position the work against
+the recent wave of learned latent-space communication protocols, which are lossy,
+training-time adapters without identity pinning. The evaluation
+(Section~\ref{sec:evaluation}) specifies the measurement methodology and its
+provenance discipline: every reported number will trace to a committed benchmark
+artifact. Scope, deliberately: same-tokenizer-family agents and an in-process
+hub; networked relay and anonymized transport are reserved as future work
+(Section~\ref{sec:future}) and are \emph{not} implemented.
+\end{abstract}
+
+\input{sections/01-introduction}
+\input{sections/02-design}
+\input{sections/03-implementation}
+\input{sections/04-evaluation}
+\input{sections/05-limitations}
+\input{sections/06-related-work}
+\input{sections/07-future-work}
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

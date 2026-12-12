@@ -1,0 +1,17 @@
+\section{Future Work}
+\label{sec:future}
+
+\paragraph{Reserved ideas --- NOT IMPLEMENTED.}
+The following directions are recorded in the project roadmap as frozen-scope
+reservations and are \textbf{not implemented} in this artifact; nothing in this
+paper describes a networked or anonymized transport, and no experiment herein
+measures one. (i)~\emph{A networked relay hub}: the current hub is in-process
+only; a multi-host hub would turn the file spool into a true relay queue.
+(ii)~\emph{Onion-routed and anonymized transport}: routing token frames through
+onion services (Tor hidden services \cite{dingledine2004}; I2P-style routing)
+or fronted relays for censorship-resistant deployment.
+(iii)~\emph{FidoNet-style multi-hop relay networks} \cite{fidonet} for fault
+tolerance and geographic distribution---the lineage this prototype deliberately
+does not yet draw. These reservations exist so that the current prototype's
+resilience story---in-process hub plus file-backed spool---is not overclaimed:
+the simplest zero-cost option is what ships today.

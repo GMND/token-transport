@@ -1,0 +1,30 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+The evaluation measures four properties of the transport on real code paths:
+(i)~\emph{frame size} of the binary token-identifier encoding against text
+re-serialization and JSON token-list transport on identical payloads;
+(ii)~\emph{throughput} of the send/receive path; (iii)~\emph{latency} per hop;
+and (iv)~\emph{durability}: messages published while recipients are offline,
+delivered across hub restarts via the spool. The measured topology is the
+prototype's deployment shape---an in-process hub, single-threaded, on one
+machine; multi-process and networked regimes are out of scope
+(Section~\ref{sec:limitations}).
+
+All measurements come from \texttt{bench/bench.py} and are committed with full
+provenance in \texttt{bench/RESULTS.md}: the measuring commit, machine,
+interpreter version, tokenizer family and channel, topology, and iteration
+counts, plus the exact commands a reviewer runs from a clean clone. This
+section reports those numbers verbatim---no synthetic or aspirational values
+appear anywhere in the paper.
+
+% TODO(D2, ROADMAP Phase D item D2): fill the tables below with the committed
+% numbers from bench/RESULTS.md (at the provenance commit recorded there), each
+% table citing the bench command + commit SHA that produced it. Rule: if a
+% number is not in RESULTS.md, it does not go in the paper. Re-run benches on
+% the CI matrix per the RESULTS.md caveat before filling.
+%
+% Table stubs (booktabs), filled in D2:
+%  - Table: frame size by encoding (binary / JSON / text) on the demo workload.
+%  - Table: throughput and latency by path (text / raw token frames).
+%  - Table: spool durability (offline + online delivery across restart).

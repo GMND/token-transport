@@ -1,0 +1,38 @@
+\section{Implementation}
+\label{sec:impl}
+
+\textsc{token-transport} is a Python 3.10+ package with two runtime
+dependencies: \texttt{tokenizers} (tokenizer artifacts) and
+\texttt{cryptography} (Ed25519). The repository is organized as:
+\texttt{proto/} (the core: framing, node, hub, registry, config, spool,
+structured logging, CLI); \texttt{tt\_mcp/} (an MCP server \cite{mcp} exposing
+the transport as tools over stdio, so any MCP-capable agent framework can drive
+it without importing the library); \texttt{registry/} (the pinned tokenizer
+registry); \texttt{spec/} (the versioned wire specification); \texttt{bench/}
+(the benchmark harness and committed results); \texttt{experiment/} (a scripted
+five-phase demo that emits a JSONL event log); and \texttt{test/} (the test
+suite). Two console scripts ship: \texttt{token-transport} (hub/node CLI) and
+\texttt{token-transport-mcp} (the MCP server).
+
+A structured event log (\texttt{TT\_LOG}) records publish, send, receive, and
+reject events as JSONL, giving the auditability that token-level transport owes
+to its operators: every frame's path through the hub is recorded, including
+rejections with their reasons.
+
+Quality gates, all enforced in continuous integration on Linux, macOS, and
+Windows: unit and property tests; a mutation-based fuzzer for the framing layer
+with a strict only-\texttt{FrameError} escape contract (any other exception is
+a test failure); interoperability tests pinned to recorded frame hashes---a
+wire change that alters recorded bytes fails the build; a reduced-iteration
+benchmark smoke job; and a lint plus docstring gate (\texttt{ruff}).
+
+Reproducibility discipline: every number in this paper's lineage is produced by
+\texttt{bench/bench.py} running on real code paths---the pinned tokenizer, real
+wire bytes, real hub instances, and a real spool directory on disk---and is
+committed together with a provenance table (measuring commit, machine,
+interpreter version, tokenizer family and channel, topology, iteration counts)
+and the exact reproduction commands, in \texttt{bench/RESULTS.md}.
+
+Status: early prototype and reference implementation. The wire mechanics are
+validated end to end, including the v0.3 signed-manifest generation; an alpha
+pre-release tag (\texttt{v0.3.0-alpha.1}) marks the current state.

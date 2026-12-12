@@ -1,0 +1,59 @@
+# Build the paper (ROADMAP Phase D). Acceptance rule for D1: a REAL LaTeX
+# build must produce the PDF — this job is that build (host has no LaTeX
+# toolchain: Windows Known-Folder API is broken in this environment, so
+# tectonic cannot run locally; Linux CI is the reliable engine).
+# Tectonic is version-pinned via the release URL (same policy spirit as the
+# SHA-pinned actions policy in publish-mcp-registry.yml).
+name: build-paper
+
+on:
+  push:
+    paths:
+      - 'papers/**'
+      - '.github/workflows/build-paper.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tectonic (pinned 0.17.0)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o tectonic.tar.gz \
+            "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf tectonic.tar.gz tectonic
+          sudo install -m 755 tectonic /usr/local/bin/tectonic
+          tectonic --version
+
+      - name: Build paper.pdf (real LaTeX build)
+        run: |
+          set -euo pipefail
+          cd papers/token-transport
+          tectonic paper.tex
+          test -s paper.pdf
+          ls -la paper.pdf
+
+      - name: Upload PDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-pdf
+          path: papers/token-transport/paper.pdf
+
+      - name: Commit built PDF back to repo
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add papers/token-transport/paper.pdf
+          if git diff --cached --quiet; then
+            echo "paper.pdf unchanged; nothing to commit"
+          else
+            git commit -m "papers: rebuild paper.pdf via CI build [skip ci]"
+            git push
+          fi
