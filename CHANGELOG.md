@@ -12,8 +12,10 @@ package release `0.3.0-alpha.1`.
 
 ## [Unreleased]
 
-Everything since package `0.2.0`; to be tagged **`0.3.0-alpha.1`**
-(alpha: prototype grade — in-process hub, no PyPI upload).
+## [0.3.0-alpha.1] — 2026-12-12
+
+Alpha release: everything since package `0.2.0` (prototype grade —
+in-process hub, no PyPI upload).
 
 ### Added
 
