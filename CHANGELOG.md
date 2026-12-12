@@ -12,6 +12,55 @@ package release `0.3.0-alpha.1`.
 
 ## [Unreleased]
 
+Post-alpha.1 work — ROADMAP Phase S (primary statistics) + Phase D (paper):
+benchmark harness, fuzz hardening, lint gate, CI artifact pipelines. No
+wire-format change; no package-version bump (release tags stay gated).
+
+### Added
+
+- **Primary-statistics benchmark harness** (`bench/bench.py`, `faa33c1`):
+  four measured paths on real code (pinned qwen3 tokenizer, real wire bytes,
+  real spool dir) — throughput (frames/s + tokens/s on the text and raw
+  transport paths), send→recv latency percentiles, frame size vs compact-JSON
+  envelope and raw UTF-8 baselines, and spool restart resilience (receiver
+  offline → hub restart → exactly-once drain). `--smoke` mode backs the CI
+  `bench-smoke` job; `--json` records machine/Python/commit provenance. First
+  full-run results committed in `bench/RESULTS.md` (`1920456`).
+- **Fuzz test suite** (`test/test_fuzz_framing.py`, `e915248`): 20,000 seeded
+  mutations (fixed seed `20261212`; byte-flip/truncate/extend/splice/duplicate
+  operators) over a valid-frame corpus plus 5,000 random buffers. Contract:
+  only `FrameError` may escape `decode_frame`, under an asserted wall-clock
+  budget; failures print bytes + operator trace + iteration for exact
+  reproduction.
+- **Full-run benchmark matrix on CI** (`.github/workflows/bench-full-matrix.yml`,
+  `c891232`): dispatch-only workflow running full-mode bench on
+  ubuntu/macos/windows; raw JSON artifacts committed under
+  `bench/ci-results/<date>-<sha>/` (per-OS provenance for RESULTS.md).
+- **Paper skeleton + CI build** (`papers/token-transport/`, `86e2329`):
+  arXiv-friendly LaTeX (`article` class, standard packages) — 7 sections +
+  `references.bib` (19 verified entries); `.github/workflows/build-paper.yml`
+  (pinned tectonic) builds `paper.pdf` on CI and commits it back.
+- **Lint + docstring gate** (`432f0c9`): `[tool.ruff]` in `pyproject.toml`
+  (E/F/W + pydocstyle D rules, line length 88, py310 target); every first-run
+  finding fixed, including 41 public docstrings; CI `lint` job (pinned ruff).
+
+### Changed
+
+- Evaluation section (`papers/token-transport/sections/04-evaluation.tex`,
+  `87846b6`): Phase S numbers quoted verbatim from the two committed sources
+  (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
+  bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
+  re-run section first (stub rule: not in RESULTS.md → not in the paper).
+- Behavior tests grown to 187 tests + 33 subtests (fuzz suite added).
+
+### Fixed
+
+- **Decoder leak caught by the new fuzzer** (`e915248`): mutated senders with
+  invalid UTF-8 raised `UnicodeDecodeError` from both decode paths
+  (`_decode_v1`/`_decode_v2`) instead of `FrameError`; a new `_read_sender`
+  helper maps it to `FrameError('sender id is not valid UTF-8')`.
+  Success-path semantics unchanged.
+
 ## [0.3.0-alpha.1] — 2026-12-12
 
 Alpha release: everything since package `0.2.0` (prototype grade —

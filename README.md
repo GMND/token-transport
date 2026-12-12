@@ -156,6 +156,7 @@ it against a spawned server process with a real MCP client.
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
 | `experiment/run_experiment.py` | the runnable 5-phase demo |
 | `bench/bench.py` | primary-statistics benchmarks: throughput, send→recv latency, frame size vs JSON/UTF-8 baselines, restart resilience (`--smoke` for CI; results table in `bench/RESULTS.md`) |
+| `bench/ci-results/` | full-run benchmark JSON committed from CI-matrix dispatches (`bench-full-matrix.yml`; `<date>-<sha>/` dirs — per-OS provenance behind the RESULTS.md tables) |
 | `test/` | behavior-test suite (framing, registry, node+hub, spool, config, moderation, interop pins, MCP, logging) |
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 
