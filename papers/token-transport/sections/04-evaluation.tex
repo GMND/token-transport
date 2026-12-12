@@ -51,9 +51,12 @@ changed---corroborated by the byte-identical frame sizes (Section
 \ref{sec:eval-framesize}) and by the full three-OS test matrix passing at
 \texttt{c891232}.
 
-Reproduction from a clean clone (Source~1 numbers; values vary run to run by
-a few percent---treat them as order-of-magnitude and ratios, not
-constants):
+Reproduction from a clean clone (Source~1 numbers). A five-run variance
+study on the development host (2026-12-12) bounds run-to-run variation at
+$\approx$3\% for throughput and median/mean latency (p95 within
+$\approx$4\%), while tail statistics are much noisier---p99 swung up to
+$\approx$15\% and the single-sample maximum $\approx$22\%---so treat them
+as order-of-magnitude and ratios, not constants:
 
 \begin{verbatim}
 git checkout faa33c1
@@ -62,8 +65,10 @@ python bench/bench.py --json results.json   # full run; prints the tables
 \end{verbatim}
 
 Source~2 rows reproduce by dispatching
-\texttt{.github/workflows/bench-full-matrix.yml} on any commit (or by running
-the same command per OS); results commit back to \texttt{bench/ci-results/}.
+\texttt{.github/workflows/bench-full-matrix.yml} (a dispatch runs at the
+selected branch's HEAD; the results directory records the measured SHA), or
+by running the same command per OS at the commit of interest; results commit
+back to \texttt{bench/ci-results/}.
 
 \subsection{Frame size}
 \label{sec:eval-framesize}
@@ -146,7 +151,8 @@ through the transport primitive depending on host (1{,}047{,}406 on the dev
 host; 2{,}002{,}825 on the fastest CI runner). The text path's ceiling is
 dominated by tokenization and the small per-frame corpus (2/22/100-token
 messages), not by the wire. Timing is host-dependent: the spread between
-machines exceeds the few-percent run-to-run variance on one machine, so these
+machines far exceeds the measured run-to-run variance on one machine
+($\leq$4\% throughput spread across five consecutive runs), so these
 are order-of-magnitude and ratio evidence, not constants.
 
 \subsection{Latency}

@@ -28,8 +28,13 @@ python bench/bench.py --smoke               # CI-equivalent quick check
 ```
 
 All figures below are from that exact run (machine-readable copy of the
-run is reproducible via `--json`; numbers vary run to run by a few
-percent — treat them as order-of-magnitude + ratios, not constants).
+run is reproducible via `--json`). Measured run-to-run variance — five
+consecutive full runs on this host, 2026-12-12, commit `faa33c1`:
+throughput and latency p50/mean stay within ~3% of the five-run median
+(p95 within ~4%), but tail statistics are much noisier — p99 swung up to
+~15% (raw path; ~10% text) and the single-sample max up to ~22%. Frame
+sizes were byte-identical across all five runs; the durability contract
+held 5/5. Treat timings as order-of-magnitude + ratios, not constants.
 
 ## Throughput
 
@@ -107,8 +112,10 @@ delivery semantics).
   numbers, not network numbers. No socket, no relay chain, no fsync
   knob yet (spool is append+flush; a fsync-per-append option can come
   if it earns its cost).
-- One machine, one run per table; variance between runs is a few
-  percent. Phase D (paper evaluation) should re-run on the CI matrix
+- One machine, one run per table; run-to-run variance measured over five
+  consecutive runs (2026-12-12): within ~3% for throughput and p50/mean,
+  up to ~15% at p99 and ~22% for the single-sample max (note above).
+  Phase D (paper evaluation) should re-run on the CI matrix
   and report per-OS rows before quoting anything as canonical.
 - Latency includes Python interpreter + queue overhead, which for
   sub-0.1 ms samples is the dominant term.
@@ -128,9 +135,10 @@ under `bench/ci-results/2026-12-12-c891232/` (bot commit `91582cc`).
 | Runners | ubuntu-latest: Linux 7.0.0-1018-aws x86-64, 4 CPUs, Python 3.13.18 · macos-latest: macOS 26.7.3 arm64, 3 CPUs, Python 3.13.17 · windows-latest: Windows Server 2025 (10.0.26100), 4 CPUs, Python 3.13.17 |
 | Command | `python bench/bench.py --json bench-<os>.json` (full mode — same iteration counts as the tables above) |
 
-Reproduce: dispatch `bench-full-matrix.yml` (Actions tab → Run workflow) on
-any commit, or run the command above per OS locally; results commit back to
-`bench/ci-results/`.
+Reproduce: dispatch `bench-full-matrix.yml` (Actions tab → Run workflow) —
+a dispatch runs at the selected branch's HEAD and the results directory
+records the measured SHA — or run the command above per OS locally at the
+commit of interest; results commit back to `bench/ci-results/`.
 
 ### Throughput per OS (send path)
 
@@ -169,7 +177,8 @@ any commit, or run the command above per OS locally; results commit back to
 
 Reading honestly: timing numbers are host-dependent — the CI runners outpace
 the development host here, and the spread between hosts is larger than the
-few-percent run-to-run variance on one machine. Treat them as
+measured run-to-run variance on one machine (≤4% throughput spread across
+five consecutive runs). Treat them as
 order-of-magnitude + ratios, not constants — the same rule as the tables
 above. Byte counts and delivery contracts are deterministic and
 OS-independent.
