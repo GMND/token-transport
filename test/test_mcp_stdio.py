@@ -1,5 +1,6 @@
-"""MCP wire-layer test: a REAL MCP client (SDK 2.x) drives the packaged
-server over stdio — the acceptance demo for issue #33 ("an MCP client can
+"""MCP wire-layer test: a REAL MCP client drives the packaged server.
+
+SDK 2.x over stdio — the acceptance demo for issue #33 ("an MCP client can
 demonstrably drive the transport").
 
 Spawns `python -m tt_mcp` as a subprocess (PYTHONPATH=repo root, so the test

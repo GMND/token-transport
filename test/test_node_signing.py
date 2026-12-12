@@ -42,11 +42,12 @@ def make_node(hub, registry, node_id, td):
 
 
 def verify_received(frame, hub):
-    """What the A5.3 hub verifier will do: key from the join-time
-    registration, prefix rebuilt from the received frame's fields. The
-    rebuild is byte-identical to the transmitted prefix (canonical varints;
-    pinned in TestSignatureBaseIsTransmittedPrefix), so this is a true
-    wire-level signature check."""
+    """Mirror what the A5.3 hub verifier does, as a true wire-level check.
+
+    Key from the join-time registration; prefix rebuilt from the received
+    frame's fields. The rebuild is byte-identical to the transmitted prefix
+    (canonical varints; pinned in TestSignatureBaseIsTransmittedPrefix).
+    """
     key = hub.public_key(frame.channel, frame.sender)
     prefix = frame_v2_prefix(frame.channel, frame.sender, frame.seq, frame.tokens)
     return verify_signature(key, prefix, frame.signature.hex())
@@ -105,9 +106,11 @@ class TestChannelModes(_NodeTestCase):
         self.assertEqual(self.alice.channel_mode(1002), "legacy")
 
     def test_strict_channel_signs_every_frame(self):
-        """A5.2 acceptance: 'strict-mode channels sign every frame' —
-        mixed text/raw sends on a strict channel all land as verifiable
-        v0.2 manifests, in order, with monotonic seq."""
+        """A5.2 acceptance: strict-mode channels sign every frame.
+
+        Mixed text/raw sends on a strict channel all land as verifiable
+        v0.2 manifests, in order, with monotonic seq.
+        """
         bob = make_node(self.hub, self.registry, "bob", self.td)
         self.alice.set_channel_mode(1001, "strict")
         for i in range(5):
@@ -130,8 +133,10 @@ class TestSignedSendPath(_NodeTestCase):
         self.bob = make_node(self.hub, self.registry, "bob", self.td)
 
     def test_send_signed_end_to_end(self):
-        """signed=True over the real hub: v0.2 on the wire, real signature
-        verifies against the join-time registered key, payload intact."""
+        """signed=True over the real hub: v0.2 on the wire, payload intact.
+
+        The real signature verifies against the join-time registered key.
+        """
         size = self.alice.send("signed hello", signed=True)
         frame = self.bob.recv(timeout=1.0)
         self.assertIsNotNone(frame)
@@ -158,8 +163,10 @@ class TestSignedSendPath(_NodeTestCase):
         self.assertEqual(frame.signature, b"")
 
     def test_signed_and_unsigned_mix_on_legacy_channel(self):
-        """A legacy channel may carry both frame versions; each verifies on
-        its own terms (the mix a compat window looks like, spec v0.3 s10)."""
+        """A legacy channel may carry both frame versions; each still verifies.
+
+        The mix a compat window looks like (spec v0.3 s10).
+        """
         self.alice.send("one")                    # v0.1
         self.alice.send("two", signed=True)       # v0.2 explicit
         self.alice.send_raw([7], signed=True)     # v0.2 explicit
@@ -188,9 +195,11 @@ class TestSignatureBaseIsTransmittedPrefix(unittest.TestCase):
         self.assertEqual(prefix, v1[:2] + bytes([VERSION_V2]) + v1[3:])
 
     def test_receiver_side_rebuild_matches_wire(self):
-        """Raw wire-level check: decode a real signed frame, rebuild the
-        prefix from the decoded fields, compare against the transmitted
-        prefix, verify with the real public key."""
+        """Raw wire-level check on a real signed frame.
+
+        Decode, rebuild the prefix from the decoded fields, compare against
+        the transmitted prefix, verify with the real public key.
+        """
         key = Ed25519PrivateKey.generate()
         pub = key.public_key().public_bytes_raw().hex()
         tokens = [9707, 504, 8315, 0, 151642]
@@ -239,9 +248,10 @@ class TestFailureCases(_NodeTestCase):
                                           prefix[:-1], sig))
 
     def test_signed_frame_tamper_detected_end_to_end(self):
-        """Flip one payload byte of a SIGNED frame in flight (the hub
-        carries Frame objects in-process): the receiver-side verification
-        fails — G1 closure at node level."""
+        """Flip one payload byte of a SIGNED frame in flight; verification fails.
+
+        (The hub carries Frame objects in-process.) G1 closure at node level.
+        """
         self.alice.send_raw([9707, 504], signed=True)
         frame = self.bob.recv(timeout=1.0)
         self.assertIsNotNone(frame)

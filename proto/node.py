@@ -52,12 +52,17 @@ from tokenizers import Tokenizer
 from .config import load_node_config
 from .framing import (VERSION_V2, decode_frame, encode_frame,
                       encode_frame_v2, frame_v2_prefix)
-from .registry import Registry, RegistryError
+from .registry import Registry
 from .ttlog import log_event
 
 
 class NodeError(RuntimeError):
-    pass
+    """Node-level error type (join/transport failures).
+
+    The prototype code does not raise it directly; the CLI maps it to
+    exit code 3 (protocol) and the MCP session layer catches it alongside
+    PermissionError/ValueError.
+    """
 
 
 def verify_signature(public_key_hex: str, message: bytes, signature_hex: str) -> bool:
@@ -71,7 +76,17 @@ def verify_signature(public_key_hex: str, message: bytes, signature_hex: str) ->
 
 
 class Node:
+    """A joined participant: identity, tokenizer, and inbox on one channel.
+
+    Build instances only via ``Node.join`` (config file + registry hash
+    check + hub registration — the module docstring has the full
+    procedure). Send with ``send`` (text) or ``send_raw`` (token ids),
+    receive with ``recv``/``drain``. Strict channels (A5.2) sign every
+    frame as a v0.2 manifest automatically.
+    """
+
     def __init__(self, node_id, family, tokenizer, identity, hub, channel, seq=0):
+        """Create a node and join its hub inbox immediately (prefer ``Node.join``)."""
         self.node_id = node_id
         self.family = family
         self.tokenizer = tokenizer
@@ -80,12 +95,19 @@ class Node:
         self.hub = hub
         self.channel = channel
         self._seq = seq
-        self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client-side view)
+        self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client view)
         self.inbox = hub.join(node_id, channel, self.public_key_hex)
 
     # -- onboarding -----------------------------------------------------
     @classmethod
     def join(cls, config_path, registry: Registry, hub) -> "Node":
+        """Onboard a node from a config file — the only supported join path.
+
+        Loads/validates the config (A2), verifies the presented tokenizer
+        against the registry hash, generates a fresh Ed25519 identity, and
+        registers with the hub on the family channel. Raises ConfigError on
+        a bad config and RegistryError on an unknown family or hash mismatch.
+        """
         cfg = load_node_config(config_path)
 
         # 1. registry hash check — first line of defense against crude fakes
@@ -100,6 +122,7 @@ class Node:
 
     # -- signing ----------------------------------------------------------
     def sign(self, message: bytes) -> str:
+        """Return the hex Ed25519 signature over ``message`` (identity key)."""
         return self.identity.sign(message).hex()
 
     def sign_frame(self, prefix: bytes) -> str:
@@ -130,7 +153,7 @@ class Node:
                 f"unknown channel mode {mode!r} (expected strict|auth|legacy)")
 
     def channel_mode(self, channel: int) -> str:
-        """Current send mode for a channel ("legacy" unless set)."""
+        """Return the current send mode for a channel ("legacy" unless set)."""
         return self._channel_modes.get(channel, "legacy")
 
     # -- transport ----------------------------------------------------------
@@ -139,10 +162,12 @@ class Node:
         return self._seq
 
     def _encode(self, channel: int, ids: list, do_sign: bool) -> bytes:
-        """Wire bytes for (channel, ids): v0.1 by default, v0.2 signed
-        manifest when ``do_sign``. The signature covers the EXACT prefix
-        that goes on the wire (frame_v2_prefix == head of encode_frame_v2;
-        pinned byte-for-byte in test/test_node_signing.py)."""
+        """Wire bytes for (channel, ids): v0.1 by default, v0.2 signed manifest.
+
+        When ``do_sign`` the signature covers the EXACT prefix that goes on
+        the wire (frame_v2_prefix == head of encode_frame_v2; pinned
+        byte-for-byte in test/test_node_signing.py).
+        """
         seq = self._next_seq()
         if not do_sign:
             return encode_frame(channel, self.node_id, seq, ids)
@@ -211,4 +236,5 @@ class Node:
 
     # -- decode -------------------------------------------------------------
     def decode(self, frame) -> str:
+        """Return the frame's tokens decoded back to text (family tokenizer)."""
         return self.tokenizer.decode(frame.tokens)

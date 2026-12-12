@@ -86,8 +86,11 @@ def classify_error(message: str) -> int:
 
 
 class UsageError(Exception):
-    """Bad CLI invocation — maps to exit code 1. argparse's default error
-    exit (2) would collide with the 2=registry slot of the exit-code map."""
+    """Bad CLI invocation — maps to exit code 1.
+
+    argparse's default error exit (2) would collide with the 2=registry
+    slot of the exit-code map.
+    """
 
 
 class _CLIParser(argparse.ArgumentParser):
@@ -99,6 +102,7 @@ class _CLIParser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the argparse parser (raises UsageError instead of exiting)."""
     ap = _CLIParser(
         prog="token-transport",
         description=(
@@ -124,6 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    """CLI entry point: parse args, load the registry, run repl or run mode.
+
+    Returns an exit code from the exit-code map (0 when every command was ok).
+    """
     ap = build_parser()
     try:
         args = ap.parse_args(argv)
@@ -160,16 +168,19 @@ def _err(cmd: str, message: str, code: int) -> dict:
 
 
 def _execute(session, line: str):
-    """Run one command line. Returns (envelope, stop, exit_code):
-    envelope None = silently skipped (blank line / comment);
-    stop=True = leave the loop (exit/quit command)."""
+    """Run one command line.
+
+    Returns (envelope, stop, exit_code): envelope None = silently skipped
+    (blank line / comment); stop=True = leave the loop (exit/quit command).
+    """
     line = line.strip()
     if not line or line.startswith("#"):
         return None, False, EXIT_OK
     try:
         tokens = shlex.split(line)
     except ValueError as e:
-        return _err("<line>", f"cannot parse command: {e}", EXIT_USAGE), False, EXIT_USAGE
+        return (_err("<line>", f"cannot parse command: {e}", EXIT_USAGE),
+                False, EXIT_USAGE)
     if not tokens:
         return None, False, EXIT_OK
     cmd, args = tokens[0], tokens[1:]
@@ -197,7 +208,8 @@ def _execute(session, line: str):
             try:
                 ids = [int(t) for t in args[1:]]
             except ValueError:
-                return _err(cmd, "token ids must be integers", EXIT_USAGE), False, EXIT_USAGE
+                return (_err(cmd, "token ids must be integers", EXIT_USAGE),
+                        False, EXIT_USAGE)
             result = session.send(token_ids=ids)
         else:
             result = session.send(text=" ".join(args))
@@ -238,8 +250,11 @@ def _execute(session, line: str):
 
 
 def _run_lines(session, lines) -> int:
-    """Shared engine for repl and run: execute each line, print exactly one
-    JSON object per command to stdout, track the FIRST non-zero exit code."""
+    """Shared engine for repl and run: execute lines, print JSONL, track exit.
+
+    Prints exactly one JSON object per command to stdout and tracks the
+    FIRST non-zero exit code.
+    """
     code = EXIT_OK
     for line in lines:
         envelope, stop, c = _execute(session, line)
@@ -253,13 +268,16 @@ def _run_lines(session, lines) -> int:
 
 
 def cmd_repl(session, stdin=None) -> int:
-    """stdin command loop over ONE TransportSession (ROADMAP A4)."""
+    """Stdin command loop over ONE TransportSession (ROADMAP A4)."""
     return _run_lines(session, sys.stdin if stdin is None else stdin)
 
 
 def cmd_run(session, commands) -> int:
-    """Run the given command lines (argv), then exit — same dispatch, same
-    output contract, same exit-code semantics as cmd_repl."""
+    """Run the given command lines (argv), then exit.
+
+    Same dispatch, same output contract, same exit-code semantics as
+    cmd_repl.
+    """
     return _run_lines(session, commands)
 
 

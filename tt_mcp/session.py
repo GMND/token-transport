@@ -32,6 +32,7 @@ class TransportSession:
     MAX_DRAIN = 100  # cap for receive(count=...)
 
     def __init__(self, registry_path):
+        """Load the registry, create the in-process hub, join no node yet."""
         self.registry_path = Path(registry_path)
         self.registry = Registry(self.registry_path)
         # raw registry document (Family dataclass omits vocab_sha256; status
@@ -45,9 +46,12 @@ class TransportSession:
 
     # -- join -------------------------------------------------------------
     def join(self, node_id: str, family: str, tokenizer_path) -> dict:
-        """Join programmatically: verify the tokenizer file against the
-        registry pin, generate an Ed25519 identity, register with the hub.
-        Same procedure as Node.join, without a config file."""
+        """Join programmatically, without a config file.
+
+        Verifies the tokenizer file against the registry pin, generates an
+        Ed25519 identity, and registers with the hub — the same procedure
+        as Node.join.
+        """
         tok_path = Path(tokenizer_path)
         if not tok_path.exists():
             return {"error": f"tokenizer file not found: {tok_path}"}
@@ -76,8 +80,10 @@ class TransportSession:
         }
 
     def join_from_config(self, config_path) -> dict:
-        """Join via a node config file — the same onboarding surface as the
-        experiment/demo (config/node.example.json)."""
+        """Join via a node config file (the experiment/demo onboarding surface).
+
+        Same validation path as Node.join: the config/node.example.json shape.
+        """
         config_path = Path(config_path)
         try:
             cfg = json.loads(config_path.read_text(encoding="utf-8"))
@@ -98,8 +104,11 @@ class TransportSession:
 
     # -- send ---------------------------------------------------------------
     def send(self, text: str | None = None, token_ids: list | None = None) -> dict:
-        """Publish text (tokenized with the family tokenizer) or raw token
-        ids (the transport primitive). Exactly one of the two is required."""
+        """Publish text or raw token ids; exactly one of the two is required.
+
+        Text is tokenized with the family tokenizer; raw ids are the
+        transport primitive.
+        """
         if self.node is None:
             return {"error": "not joined — call join first"}
         if (text is None) == (token_ids is None):
@@ -128,9 +137,12 @@ class TransportSession:
 
     # -- receive --------------------------------------------------------------
     def receive(self, count: int = 1, timeout: float = 1.0) -> list | dict:
-        """Wait up to `timeout` seconds for the first frame, then drain up
-        to `count` frames total (quick 0.05 s poll for the rest). Decodes
-        text with the family tokenizer. Empty list = nothing arrived."""
+        """Wait for incoming frames, then drain up to `count` of them.
+
+        Waits up to `timeout` seconds for the first frame, then polls
+        quickly (0.05 s) for the rest. Decodes text with the family
+        tokenizer. Empty list = nothing arrived.
+        """
         if self.node is None:
             return {"error": "not joined — call join first"}
         try:
@@ -157,6 +169,7 @@ class TransportSession:
 
     # -- status ----------------------------------------------------------------
     def status(self) -> dict:
+        """Return the full session state: node identity, registry, hub counters."""
         fams = {}
         raw_fams = self._doc.get("families", {})
         for name, fam in self.registry.families().items():

@@ -87,6 +87,7 @@ def script_of(ch: str):
 
 
 def script_diversity(text: str) -> int:
+    """Return the number of distinct writing systems in the decoded text."""
     return len({s for s in (script_of(c) for c in text) if s})
 
 
@@ -94,18 +95,21 @@ class ChannelProfile:
     """Unigram token-usage profile for one channel, learned from traffic."""
 
     def __init__(self, vocab_size: int):
+        """Create an empty profile for a vocabulary of ``vocab_size`` tokens."""
         self.vocab_size = vocab_size
         self.counts = defaultdict(int)
         self.total = 0
         self.messages = 0
 
     def observe(self, tokens) -> None:
+        """Record one observed message: increment message and token counts."""
         self.messages += 1
         for t in tokens:
             self.counts[t] += 1
             self.total += 1
 
     def logprob(self, token_id: int) -> float:
+        """Return the log10 probability of a token under the smoothed profile."""
         p = (self.counts.get(token_id, 0) + SMOOTHING_ALPHA) / (
             self.total + SMOOTHING_ALPHA * self.vocab_size)
         return math.log10(p)
@@ -129,6 +133,7 @@ class ChannelProfile:
                 "n_tokens": len(tokens)}
 
     def is_anomalous(self, score: dict) -> bool:
+        """Return True if the score crosses the flagging thresholds."""
         if score["script_diversity"] >= SCRIPT_THRESHOLD:
             return True
         return (score["rare_fraction"] >= RARE_FRACTION_THRESHOLD
@@ -137,6 +142,12 @@ class ChannelProfile:
 
 @dataclass
 class Complaint:
+    """One signed complaint against a (channel, target) pair.
+
+    ``canonical()`` defines the bytes the signature covers; ``sign(node)``
+    fills ``signature``/``timestamp`` with the complainant's node key.
+    """
+
     channel: int
     target: str
     reason: str
@@ -154,6 +165,7 @@ class Complaint:
             sort_keys=True, separators=(",", ":")).encode("utf-8")
 
     def sign(self, node) -> "Complaint":
+        """Sign with the complainant's node key; stamp UTC; return self."""
         self.signature = node.sign(self.canonical())
         self.timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         return self
@@ -207,5 +219,6 @@ class QuorumBan:
         return True, None
 
     def complaints_for(self, channel: int, target: str) -> list:
+        """Return every recorded complaint for (channel, target)."""
         return [c for c in self.complaints
                 if c.channel == channel and c.target == target]

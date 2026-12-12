@@ -141,7 +141,7 @@ def log_event(event, *, level="INFO", **fields) -> None:
 
 
 def current_path():
-    """The configured output path, or None for the stderr sink."""
+    """Return the configured output path, or None for the stderr sink."""
     with _lock:
         return _state["path"]
 

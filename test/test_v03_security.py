@@ -53,7 +53,7 @@ def signed_wire(key, channel, sender, seq, tokens):
 
 
 def on_wire(wire):
-    """What node.send does before publishing: the wire bytes, decoded."""
+    """Decode the wire bytes as node.send leaves them before publishing."""
     return decode_frame(wire)
 
 
@@ -118,8 +118,10 @@ class TestStrictAcceptsSigned(_StrictFixture):
                                          frame.signature), wire)
 
     def test_seq_gaps_tolerated(self):
-        """§9.3 honest scoping: skipping seq values is a liveness oddity,
-        not a security break — only stale seq is rejected."""
+        """§9.3 honest scoping: skipping seq values is a liveness oddity.
+
+        Not a security break — only stale seq is rejected.
+        """
         self.publish_signed(self.alice_key, 1)
         self.publish_signed(self.alice_key, 7)   # gap 2..6
         self.assertEqual(self.bob_q.qsize(), 2)
@@ -137,8 +139,11 @@ class TestStrictRejections(_StrictFixture):
         self.assertEqual(self.hub.delivered, 0)
 
     def test_tampered_signature_rejected(self):
-        """Acceptance (A5.3): a tampered signature is rejected — real wire,
-        one flipped signature byte (XOR 0xFF: always a change, Cycle 37)."""
+        """Acceptance (A5.3): a tampered signature is rejected.
+
+        Real wire, one flipped signature byte (XOR 0xFF: always a change,
+        Cycle 37).
+        """
         wire = signed_wire(self.alice_key, CH, "alice", 1, [9707, 504])
         tampered = bytearray(wire)
         tampered[-1] ^= 0xFF
@@ -149,8 +154,10 @@ class TestStrictRejections(_StrictFixture):
         self.assertTrue(self.bob_q.empty())
 
     def test_tampered_payload_rejected(self):
-        """In-flight tamper: the attacker edits tokens/seq but cannot
-        re-sign — the rebuilt prefix no longer matches the signature."""
+        """In-flight tamper: edits to tokens/seq cannot be re-signed.
+
+        The rebuilt prefix no longer matches the signature.
+        """
         wire = signed_wire(self.alice_key, CH, "alice", 1, [9707, 504])
         sig = wire[-64:]
         # tokens tampered, original signature kept
@@ -166,9 +173,10 @@ class TestStrictRejections(_StrictFixture):
         self.assertEqual(self.hub.delivered, 0)
 
     def test_wrong_key_rejected(self):
-        """T3/G1: a rogue holding a VALID key of their own cannot
-        impersonate a registered sender — the signature binds the
-        sender string to the registered key."""
+        """T3/G1: a rogue with a VALID key of their own cannot impersonate.
+
+        The signature binds the sender string to the registered key.
+        """
         rogue_key = make_key()
         wire = signed_wire(rogue_key, CH, "alice", 1, [1])
         with self.assertRaises(StrictChannelError) as ctx:
@@ -177,9 +185,10 @@ class TestStrictRejections(_StrictFixture):
         self.assertTrue(self.bob_q.empty())
 
     def test_unregistered_sender_rejected(self):
-        """§8.2 step 2: a correctly signed frame from a never-joined
-        sender is rejected — registration via join(public_key_hex) is
-        the gate for strict channels."""
+        """§8.2 step 2: a signed frame from a never-joined sender is rejected.
+
+        Registration via join(public_key_hex) is the gate for strict channels.
+        """
         wire = signed_wire(make_key(), CH, "mallory", 1, [1])
         with self.assertRaises(StrictChannelError) as ctx:
             self.hub.publish(on_wire(wire))
@@ -197,16 +206,20 @@ class TestStrictRejections(_StrictFixture):
         self.assertEqual(self.bob_q.qsize(), 1)       # delivered exactly once
 
     def test_replay_of_captured_wire_rejected(self):
-        """T4 capture-and-reinject: captured wire bytes, decoded and
-        re-published — same old seq, fails the monotonicity check."""
+        """T4 capture-and-reinject: the same old seq fails monotonicity.
+
+        Captured wire bytes, decoded and re-published.
+        """
         wire = self.publish_signed(self.alice_key, 2, (10, 20, 30))
         with self.assertRaises(StrictChannelError) as ctx:
             self.hub.publish(on_wire(wire))
         self.assertEqual(ctx.exception.reason, "replay")
 
     def test_out_of_order_seq_rejected(self):
-        """§9.3 reordering: a LOWER seq fails the same check — even when
-        correctly signed (so the rejection is the seq gate, not the key)."""
+        """§9.3 reordering: a LOWER seq fails the same check, even signed.
+
+        The rejection is the seq gate, not the key.
+        """
         self.publish_signed(self.alice_key, 5)
         with self.assertRaises(StrictChannelError) as ctx:
             self.hub.publish(on_wire(
@@ -217,8 +230,10 @@ class TestStrictRejections(_StrictFixture):
         self.assertEqual(self.bob_q.qsize(), 2)
 
     def test_rejections_happen_before_the_spool(self):
-        """Ordering contract (same as bans): a rejected frame never hits
-        the channel log."""
+        """Ordering contract (same as bans): rejections happen before the spool.
+
+        A rejected frame never hits the channel log.
+        """
         with tempfile.TemporaryDirectory() as td:
             hub = Hub(spool_dir=td)
             key = make_key()
@@ -238,8 +253,10 @@ class TestStrictRejections(_StrictFixture):
             self.assertEqual(hub.spool.count(CH), 1)
 
     def test_ban_check_precedes_strict_checks(self):
-        """Ban path unchanged (§8.2 step 4 "unchanged"): a banned node's
-        unsigned frame is rejected as "banned", not "unsigned"."""
+        """Ban path unchanged (§8.2 step 4): rejections keep their original reason.
+
+        A banned node's unsigned frame is rejected as "banned", not "unsigned".
+        """
         self.hub.apply_ban(BanRecord(target="alice", channel=CH,
                                      reason="t", quorum=[], signatures=[]))
         with self.assertRaises(PermissionError):
@@ -258,18 +275,22 @@ class TestLegacyCompat(unittest.TestCase):
         # channel stays in the default "legacy" mode
 
     def test_unsigned_frame_accepted_in_legacy(self):
-        """Acceptance (A5.3): the unsigned frame rejected in strict mode is
-        accepted in legacy mode."""
+        """Acceptance (A5.3): strict-mode rejections route fine in legacy mode.
+
+        The unsigned frame rejected in strict mode is accepted here.
+        """
         self.hub.publish(on_wire(encode_frame(CH, "alice", 1, [9707, 504])))
         frame = self.bob_q.get(timeout=1.0)
         self.assertEqual(frame.version, VERSION)
         self.assertEqual(self.hub.delivered, 1)
 
     def test_legacy_routes_signed_frames_unverified(self):
-        """§9.1/§10.3: the version byte is the discriminator — legacy
-        channels route 0x02 frames too, with NO verification and NO seq
-        check (enforcement is strict-only; existing deployments keep
-        working during the compat window)."""
+        """§9.1/§10.3: the version byte is the discriminator — legacy routes 0x02.
+
+        Legacy channels route 0x02 frames with NO verification and NO seq
+        check (enforcement is strict-only; existing deployments keep working
+        during the compat window).
+        """
         wire = signed_wire(self.key, CH, "alice", 7, [1])
         self.hub.publish(on_wire(wire))
         self.hub.publish(on_wire(wire))       # replay: still accepted on legacy
@@ -280,9 +301,11 @@ class TestLegacyCompat(unittest.TestCase):
 
 class TestRejoinResetsSeqState(_StrictFixture):
     def test_rejoin_rotates_key_and_resets_seq(self):
-        """§9.2: a successful re-registration replaces the key and resets
-        the seq state — a new key is a new session (prototype restart
-        semantics: fresh keypair, seq back at 1)."""
+        """§9.2: a successful re-registration replaces the key and resets the seq state.
+
+        A new key is a new session (prototype restart semantics: fresh
+        keypair, seq back at 1).
+        """
         self.publish_signed(self.alice_key, 1)
         self.publish_signed(self.alice_key, 2)
         new_key = make_key()
@@ -299,8 +322,10 @@ class TestRejoinResetsSeqState(_StrictFixture):
 
 
 class TestSpoolPreservesV2Wire(unittest.TestCase):
-    """A5.3 MUST-FIX: the spool re-encode must keep version + signature,
-    so a drained signed manifest is bit-exact after a hub restart."""
+    """A5.3 MUST-FIX: the spool re-encode keeps version + signature.
+
+    A drained signed manifest is bit-exact after a hub restart.
+    """
 
     def test_spool_roundtrip_bit_exact(self):
         with tempfile.TemporaryDirectory() as td:
@@ -336,8 +361,10 @@ class TestSpoolPreservesV2Wire(unittest.TestCase):
 
 
 class TestStrictEndToEndNodes(unittest.TestCase):
-    """Composition proof over the real stack: two registry-joined Nodes on
-    a strict channel — real tokenizers, real joins, real wire."""
+    """Composition proof over the real stack: two registry-joined Nodes.
+
+    Strict channel — real tokenizers, real joins, real wire.
+    """
 
     def setUp(self):
         self.registry = Registry(REGISTRY)
@@ -375,8 +402,10 @@ class TestStrictEndToEndNodes(unittest.TestCase):
         self.assertTrue(verify_signature(key, prefix, frame.signature.hex()))
 
     def test_downgrade_to_0x01_rejected_on_strict_channel(self):
-        """Downgrade attempt: a 0x01 frame claiming alice's registered id
-        is rejected unsigned — the version byte is the discriminator."""
+        """Downgrade attempt: a 0x01 frame claiming alice's id is rejected.
+
+        Unsigned — the version byte is the discriminator.
+        """
         rogue = on_wire(encode_frame(self.alice.channel, "alice", 99, [1]))
         with self.assertRaises(StrictChannelError) as ctx:
             self.hub.publish(rogue)

@@ -38,3 +38,16 @@ jobs:
         run: python -m pip install -e .
       - name: Run benchmark smoke (loose bounds)
         run: python bench/bench.py --smoke
+
+  lint:
+    name: lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install ruff (pinned — CI must match the verified local gate)
+        run: python -m pip install ruff==0.15.12
+      - name: Ruff check (E,F,W + pydocstyle D; config in pyproject.toml)
+        run: python -m ruff check .

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
 from pathlib import Path
 
@@ -30,8 +29,10 @@ SERVER_INSTRUCTIONS = (
 
 
 def build_server(session: TransportSession):
-    """Create the MCPServer wiring around a session (import checked lazily
-    so the session core stays MCP-free)."""
+    """Create the MCPServer wiring around a session.
+
+    The MCP import is checked lazily so the session core stays MCP-free.
+    """
     try:
         from mcp.server.mcpserver import MCPServer
     except ModuleNotFoundError as e:  # pragma: no cover
@@ -100,6 +101,7 @@ def build_server(session: TransportSession):
 
 
 def main(argv=None) -> None:
+    """CLI entry point: build the session (optionally auto-join) and serve stdio."""
     ap = argparse.ArgumentParser(
         prog="token-transport-mcp",
         description=(
@@ -111,10 +113,12 @@ def main(argv=None) -> None:
                     help="path to registry.json (default: ./registry/registry.json)")
     ap.add_argument("--node-config", default=None,
                     help="node config JSON to auto-join at startup")
-    ap.add_argument("--version", action="version", version=f"token-transport {__version__}")
+    ap.add_argument("--version", action="version",
+                    version=f"token-transport {__version__}")
     args = ap.parse_args(argv)
 
-    registry_path = Path(args.registry) if args.registry else Path.cwd() / "registry" / "registry.json"
+    registry_path = (Path(args.registry) if args.registry
+                     else Path.cwd() / "registry" / "registry.json")
     if not registry_path.exists():
         ap.error(f"registry not found: {registry_path} (pass --registry)")
 

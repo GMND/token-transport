@@ -53,6 +53,7 @@ class Spool:
     """Per-channel append-only message log with per-node delivery cursors."""
 
     def __init__(self, directory):
+        """Create a spool rooted at ``directory`` (created if missing)."""
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,12 +101,13 @@ class Spool:
 
     # -- read path ---------------------------------------------------------
     def count(self, channel: int) -> int:
-        """Number of entries in the channel log (0 when no log exists yet)."""
+        """Return the channel log entry count (0 when no log exists yet)."""
         return len(self._read_log(channel))
 
     def pending_for(self, channel: int, node_id: str) -> list:
-        """Frames for node_id: everything after its cursor, FIFO order,
-        excluding the node's own frames. Advances the cursor past them.
+        """Return node_id's pending frames: everything after its cursor, FIFO.
+
+        The node's own frames are excluded; the cursor advances past them.
         """
         entries = self._read_log(channel)
         cursor = self._load_cursors(channel).get(node_id, -1)

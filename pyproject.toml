@@ -24,3 +24,37 @@ token-transport-mcp = "tt_mcp.server:main"
 
 [tool.setuptools]
 packages = ["proto", "tt_mcp"]
+
+[tool.ruff]
+# ROADMAP S3 — lint + docstring gate (`ruff check .` must exit 0 and run in CI).
+# line-length 88 = ruff default; repo style is ~72-79 cols so this is lenient:
+# only genuine outliers are flagged and they get fixed in code, not tuned away.
+line-length = 88
+target-version = "py310"  # matches [project] requires-python
+
+[tool.ruff.lint]
+# Conservative starting set; ratchet later (Cycle 225 tuning choices, documented
+# in the S3 commit):
+#  - E/F/W: pycodestyle + pyflakes + warnings (correctness/hygiene).
+#  - D: pydocstyle docstring rules ON (acceptance: "docstring rules on",
+#    "document every public function").
+select = ["E", "F", "W", "D"]
+ignore = [
+    # D203/D213 conflict with D211/D212; ruff auto-ignores one of each pair
+    # but warns. Modern Google style kept: no blank line before class (D211),
+    # summary on the first line (D212).
+    "D203",
+    "D213",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests document themselves via descriptive test names (pytest convention); the
+# "document every public function" acceptance applies to product code
+# (proto/, tt_mcp/, bench/, experiment/). Style rules (D2xx/D4xx) still apply
+# to the docstrings tests DO have.
+"test/*" = ["D100", "D101", "D102", "D103", "D104", "D106", "D107"]
+# Entry-point scripts bootstrap sys.path before importing proto/ so they run
+# with bare `python bench/bench.py` / `python experiment/run_experiment.py`
+# without an editable install; the imports legitimately follow that code.
+"bench/bench.py" = ["E402"]
+"experiment/run_experiment.py" = ["E402"]

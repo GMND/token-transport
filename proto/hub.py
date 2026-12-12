@@ -41,7 +41,7 @@ route every version unverified (mixed-fleet degradation, §9.1/§10).
 from __future__ import annotations
 
 import queue
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -55,6 +55,13 @@ from .ttlog import log_event
 
 @dataclass
 class BanRecord:
+    """One quorum ban record: target, channel, reason, and the proof.
+
+    ``quorum`` lists the node ids that filed the confirming complaints;
+    ``signatures`` holds the hex Ed25519 signature over each complaint
+    (spec v0.1 §7 — a ban is only as strong as its quorum proof).
+    """
+
     target: str
     channel: int
     reason: str
@@ -74,6 +81,7 @@ class StrictChannelError(PermissionError):
     """
 
     def __init__(self, reason: str, message: str):
+        """Bind the short rejection reason code to the message."""
         super().__init__(message)
         self.reason = reason
 
@@ -100,12 +108,23 @@ def _verify_frame_signature(public_key_hex: str, frame) -> bool:
 
 
 class Hub:
+    """In-process relay hub: routes frames per channel and enforces policy.
+
+    Routing (spec v0.1 §3-4): ``publish`` delivers a frame to every
+    subscriber on its channel except the sender; ``join`` registers a
+    node and returns its inbox. Policy: the quorum ban list plus optional
+    strict-channel enforcement (ROADMAP A5.3; spec v0.3 §8.2/§9 — see the
+    module docstring for the full check set). ``spool_dir`` switches on
+    file-backed store-and-forward (ROADMAP A1).
+    """
+
     def __init__(self, spool_dir=None):
+        """Create a hub; pass ``spool_dir`` to enable the file-backed spool (A1)."""
         self._subs = {}        # channel -> {node_id: Queue}
         self._keys = {}        # (channel, node_id) -> public key hex
         self._bans = {}        # (channel, node_id) -> BanRecord
         self._channel_modes = {}  # channel -> "strict"|"legacy" (A5.3; default legacy)
-        self._last_seq = {}       # (channel, node_id) -> highest accepted seq (strict, §9.3)
+        self._last_seq = {}       # (channel, node_id) -> highest accepted seq (§9.3)
         self.rejected = []     # (sender, channel, reason) for banned traffic
         self.delivered = 0
         # File-backed store-and-forward spool (ROADMAP A1); None = disabled.
@@ -113,6 +132,14 @@ class Hub:
 
     # -- membership ---------------------------------------------------
     def join(self, node_id: str, channel: int, public_key_hex: str) -> queue.Queue:
+        """Register node_id on channel and return its delivery inbox.
+
+        Banned nodes are rejected (PermissionError). The public key is
+        registered/replaced and the strict-mode seq state reset for this
+        (channel, node_id) — §9.2: a new key is a new session. With a
+        spool configured, everything spooled for this node since its
+        cursor drains FIFO into the inbox now (ROADMAP A1).
+        """
         if self.banned(channel, node_id):
             raise PermissionError(f"node {node_id!r} is banned on channel {channel}")
         q = queue.Queue()
@@ -131,6 +158,7 @@ class Hub:
         return q
 
     def public_key(self, channel: int, node_id: str):
+        """Return the hex public key registered for (channel, node_id), or None."""
         return self._keys.get((channel, node_id))
 
     # -- channel modes (A5.3; spec v0.3 §9.1/§10) ------------------------
@@ -152,14 +180,16 @@ class Hub:
                 f"unknown channel mode {mode!r} (expected strict|auth|legacy)")
 
     def channel_mode(self, channel: int) -> str:
-        """Current enforcement mode for a channel ("legacy" unless set)."""
+        """Return the current enforcement mode for a channel ("legacy" unless set)."""
         return self._channel_modes.get(channel, "legacy")
 
     # -- bans ----------------------------------------------------------
     def banned(self, channel: int, node_id: str) -> bool:
+        """Return True if node_id is banned on channel."""
         return (channel, node_id) in self._bans
 
     def ban_record(self, channel: int, node_id: str):
+        """Return the BanRecord for (channel, node_id), or None."""
         return self._bans.get((channel, node_id))
 
     def apply_ban(self, record: BanRecord) -> None:
@@ -172,9 +202,10 @@ class Hub:
 
     # -- strict-channel enforcement (A5.3; spec v0.3 §8.2/§9.3) -----------
     def _enforce_strict(self, frame) -> None:
-        """Run the full §8.2 check set on one frame published to a strict
-        channel. Raises StrictChannelError on the first failure; advances
-        the §9.3 seq high-water mark ONLY when the frame is accepted.
+        """Run the full §8.2 check set on one frame for a strict channel.
+
+        Raises StrictChannelError on the first failure; advances the §9.3
+        seq high-water mark ONLY when the frame is accepted.
 
         Check order is the spec's: version → registered key → signature →
         seq. (The ban list is checked before this method — unchanged.
@@ -256,4 +287,5 @@ class Hub:
         return n
 
     def channels(self) -> dict:
+        """Snapshot the live subscriptions as {channel: [node_id, ...]}."""
         return {ch: list(subs) for ch, subs in self._subs.items()}

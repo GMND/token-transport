@@ -85,7 +85,7 @@ def read_varint(stream) -> int:
 
 def _encode_prefix(version: int, channel: int, sender: str, seq: int,
                    tokens: list) -> bytes:
-    """magic + version + channel + sender + seq + tokens.
+    """Magic + version + channel + sender + seq + tokens.
 
     Shared by both wire versions: the v0.2 signature base IS these bytes
     (spec v0.3 section 2.2), so one builder keeps v0.1 bit-exact and makes
@@ -109,6 +109,14 @@ def _encode_prefix(version: int, channel: int, sender: str, seq: int,
 
 @dataclass
 class Frame:
+    """One decoded wire frame: the routing fields plus the token payload.
+
+    ``version`` records the wire version (0x01 legacy / 0x02 signed
+    manifest) and ``signature`` carries the v0.2 Ed25519 signature over
+    the transmitted prefix; re-encoding preserves both (spool restart
+    safety, ROADMAP A5.3).
+    """
+
     channel: int
     sender: str
     seq: int
@@ -117,6 +125,7 @@ class Frame:
     signature: bytes = b""    # v0.2 only: Ed25519 signature over the prefix
 
     def size(self) -> int:
+        """Return the encoded wire size (bytes) of this frame."""
         if self.version == VERSION_V2:
             return len(encode_frame_v2(self.channel, self.sender, self.seq,
                                        self.tokens, self.signature))
@@ -130,13 +139,14 @@ def encode_frame(channel: int, sender: str, seq: int, tokens: list) -> bytes:
 
 def frame_v2_prefix(channel: int, sender: str, seq: int,
                     tokens: list) -> bytes:
-    """The v0.2 signature base (spec v0.3 section 2.2): the exact prefix
-    that is transmitted before the trailing ``sig_len`` + signature block.
+    """Return the v0.2 signature base (spec v0.3 section 2.2).
 
-    Sign THESE bytes (``Node.sign_frame``, ROADMAP A5.2); the full frame is
-    ``prefix + bytes([SIG_LEN]) + signature``. ``encode_frame_v2`` frames
-    the same prefix, so "what you sign" is byte-identical to "what goes on
-    the wire" by construction (pinned in test/test_node_signing.py).
+    The exact prefix that is transmitted before the trailing ``sig_len`` +
+    signature block. Sign THESE bytes (``Node.sign_frame``, ROADMAP A5.2);
+    the full frame is ``prefix + bytes([SIG_LEN]) + signature``.
+    ``encode_frame_v2`` frames the same prefix, so "what you sign" is
+    byte-identical to "what goes on the wire" by construction (pinned in
+    test/test_node_signing.py).
     """
     return _encode_prefix(VERSION_V2, channel, sender, seq, tokens)
 
@@ -179,8 +189,7 @@ def decode_frame(data: bytes) -> Frame:
 
 
 def _read_sender(stream, length: int) -> str:
-    """Read the sender field and UTF-8-decode it, mapping bad bytes to
-    FrameError.
+    """Read the sender field and UTF-8-decode it, mapping bad bytes to FrameError.
 
     S2 fuzz hardening (ROADMAP Phase S): a mutated wire frame can carry
     arbitrary bytes in the sender field, and ``str.decode`` would raise
@@ -197,8 +206,10 @@ def _read_sender(stream, length: int) -> str:
 
 
 def _decode_v1(stream) -> Frame:
-    """Legacy body parse (trailing bytes stay tolerated; invalid-UTF-8
-    sender -> FrameError, S2 hardening)."""
+    """Legacy body parse; trailing bytes stay tolerated.
+
+    Invalid-UTF-8 senders raise FrameError (S2 hardening, ROADMAP Phase S).
+    """
     channel = read_varint(stream)
     sender_len = stream.read(1)
     if not sender_len:

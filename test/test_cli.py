@@ -44,7 +44,7 @@ def run_cli(args=(), stdin_text=""):
         cwd=str(REPO), timeout=CLI_TIMEOUT,
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
-    lines = [json.loads(l) for l in proc.stdout.splitlines() if l.strip()]
+    lines = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
     return proc, lines
 
 
@@ -194,14 +194,16 @@ class TestSubprocessAcceptance:
 
 
 class TestLoopEngine:
-    """In-process tests of the repl/run engine (no tokenizer loaded: the
-    registry document alone is enough to construct a session)."""
+    """In-process tests of the repl/run engine (no tokenizer loaded).
+
+    The registry document alone is enough to construct a session.
+    """
 
     def test_cmd_repl_skips_comments_and_blanks(self, capsys):
         session = TransportSession(REGISTRY)
         code = cmd_repl(session, stdin=["# comment\n", "\n", "   \n", "exit\n"])
         assert code == EXIT_OK
-        out = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+        out = [json.loads(ln) for ln in capsys.readouterr().out.splitlines()]
         assert [e["cmd"] for e in out] == ["exit"]
 
     def test_cmd_run_first_failure_wins(self, capsys):
@@ -209,6 +211,6 @@ class TestLoopEngine:
         # bogus=1 (usage) comes before send-before-join=3 (protocol)
         code = cmd_run(session, ["status", "bogus", "send hi"])
         assert code == EXIT_USAGE
-        out = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+        out = [json.loads(ln) for ln in capsys.readouterr().out.splitlines()]
         assert [e["cmd"] for e in out] == ["status", "bogus", "send"]
         assert out[0]["ok"] is True and out[1]["ok"] is False and out[2]["ok"] is False

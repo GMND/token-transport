@@ -7,7 +7,7 @@ disk. No mocks, no synthetic timers. Every number is reproducible -- see
 date, commit SHA) and the commands that regenerate it:
 
     python bench/bench.py             # full run: real iteration counts
-    python bench/bench.py --smoke     # reduced N + loose sanity bounds (CI job bench-smoke)
+    python bench/bench.py --smoke     # reduced N + loose bounds (CI job bench-smoke)
     python bench/bench.py --json out.json   # machine-readable results
 
 Measured paths (all in-process, single-threaded -- the prototype hub's
@@ -151,7 +151,7 @@ def git_sha():
 
 
 def join_node(hub, td, node_id, registry):
-    """The real onboarding path: one config file + Node.join (registry hash check)."""
+    """Run the real onboarding path: one config file + Node.join (registry-checked)."""
     cfg = {"node_id": node_id, "family": FAMILY, "tokenizer": str(TOKENIZER_PATH)}
     path = Path(td) / f"{node_id}.json"
     path.write_text(json.dumps(cfg), encoding="utf-8")
@@ -221,7 +221,7 @@ def bench_throughput(sender, receiver, registry, cfg):
 
 
 def bench_latency(sender, receiver, registry, cfg):
-    """send -> recv wall time per frame: min/p50/p95/p99/max/mean (ms)."""
+    """Send -> recv wall time per frame: min/p50/p95/p99/max/mean (ms)."""
     n = cfg["latency"]
     text_samples = []
     for i in range(n):
@@ -231,7 +231,8 @@ def bench_latency(sender, receiver, registry, cfg):
         f = receiver.recv(timeout=10.0)
         t1 = time.perf_counter()
         if f is None:
-            raise BenchError("latency(text): recv timed out (in-process frames are queued synchronously)")
+            raise BenchError("latency(text): recv timed out "
+                             "(in-process frames are queued synchronously)")
         text_samples.append((t1 - t0) * 1000.0)
     blocks = id_blocks(43, n, cfg["raw_tokens"],
                        registry.family(FAMILY).vocab_size)
@@ -267,7 +268,8 @@ def bench_frame_size(sender, channel):
                         separators=(",", ":")).encode("utf-8")
         raw = text.encode("utf-8")
         if len(f2) != len(f1) + 65:
-            raise BenchError("frame size: v0.2 must be v0.1 + 65 bytes (sig_len + signature)")
+            raise BenchError("frame size: v0.2 must be v0.1 + 65 bytes "
+                             "(sig_len + signature)")
         rows.append({
             "payload": label, "tokens": len(ids),
             "frame_v1_bytes": len(f1), "frame_v2_bytes": len(f2),
@@ -277,14 +279,18 @@ def bench_frame_size(sender, channel):
             "bytes_per_token_v1": round(len(f1) / len(ids), 2),
         })
     summary = {
-        "frame_v1_bytes_mean": round(sum(r["frame_v1_bytes"] for r in rows) / len(rows), 1),
-        "json_over_frame_mean": round(sum(r["json_over_frame"] for r in rows) / len(rows), 2),
-        "utf8_over_frame_mean": round(sum(r["utf8_over_frame"] for r in rows) / len(rows), 2),
+        "frame_v1_bytes_mean": round(
+            sum(r["frame_v1_bytes"] for r in rows) / len(rows), 1),
+        "json_over_frame_mean": round(
+            sum(r["json_over_frame"] for r in rows) / len(rows), 2),
+        "utf8_over_frame_mean": round(
+            sum(r["utf8_over_frame"] for r in rows) / len(rows), 2),
         "v2_signed_overhead_bytes": 65,
     }
     return {
         "rows": rows, "summary": summary,
-        "baselines": ("json = compact envelope {sender,channel,seq,tokens} (separators=(',',':')); "
+        "baselines": ("json = compact envelope {sender,channel,seq,tokens} "
+                      "(separators=(',',':')); "
                       "utf8 = the plaintext's own byte length"),
     }
 
@@ -315,7 +321,7 @@ def bench_restart_resilience(registry, cfg):
         ok_count = len(frames) == n_off
         ok_fifo_exact = got == offline_ids
         # Phase 2: receiver online (live delivery), sender restarts too.
-        alice2 = join_node(hub2, td, "bench-alice", registry)  # re-join: new key/session
+        alice2 = join_node(hub2, td, "bench-alice", registry)  # rejoin: new key/session
         for ids in online_ids:
             alice2.send_raw(ids)
         live = bob.drain()
@@ -352,10 +358,10 @@ def check_results(res):
     (frames/s > 1, p95 < 60 s) that catch a broken/hung bench, not slow CI.
     """
     problems = []
-    t, l, fs, rr = (res["throughput"], res["latency"],
-                    res["frame_size"], res["restart_resilience"])
+    t, lat, fs, rr = (res["throughput"], res["latency"],
+                      res["frame_size"], res["restart_resilience"])
     for path in ("text", "raw"):
-        tp, ls = t[path], l[path]
+        tp, ls = t[path], lat[path]
         if tp["tokens"] <= 0 or tp["frames"] <= 0:
             problems.append(f"throughput[{path}]: non-positive tokens/frames")
         if tp["send_frames_per_s"] <= 0:
@@ -368,7 +374,8 @@ def check_results(res):
             problems.append(f"smoke floor: throughput[{path}] <= 1 frame/s")
     medium = next(r for r in fs["rows"] if r["payload"] == "medium")
     if medium["json_bytes"] <= medium["frame_v1_bytes"]:
-        problems.append("frame size: JSON baseline not larger than the frame (medium payload)")
+        problems.append("frame size: JSON baseline not larger than the "
+                        "frame (medium payload)")
     if fs["summary"]["v2_signed_overhead_bytes"] != 65:
         problems.append("frame size: v0.2 overhead must be 65 bytes")
     if not (rr["all_delivered"] and rr["fifo_token_exact"]
@@ -391,10 +398,10 @@ def print_report(res):
     print(f"family {res['family']} channel {res['channel']} | "
           f"iterations {res['iteration_counts']}")
     print(line)
-    t, l, fs, rr = (res["throughput"], res["latency"],
-                    res["frame_size"], res["restart_resilience"])
+    t, lat, fs, rr = (res["throughput"], res["latency"],
+                      res["frame_size"], res["restart_resilience"])
     for path in ("text", "raw"):
-        tp, ls = t[path], l[path]
+        tp, ls = t[path], lat[path]
         print(f"throughput [{path}]  {tp['path']}")
         print(f"  frames {tp['frames']:,} | tokens {tp['tokens']:,} | "
               f"send {tp['send_seconds']:.3f} s | e2e {tp['e2e_seconds']:.3f} s")
@@ -408,20 +415,26 @@ def print_report(res):
               f"max {ls['max_ms']:.3f} | mean {ls['mean_ms']:.3f}")
     print("frame size (bytes):")
     for r in fs["rows"]:
-        print(f"  {r['payload']:<6} tokens {r['tokens']:>4} | v0.1 frame {r['frame_v1_bytes']:>5} | "
+        print(f"  {r['payload']:<6} tokens {r['tokens']:>4} | "
+              f"v0.1 frame {r['frame_v1_bytes']:>5} | "
               f"v0.2 {r['frame_v2_bytes']:>5} | JSON {r['json_bytes']:>5} | "
-              f"UTF-8 {r['utf8_bytes']:>5} | JSON/frame {r['json_over_frame']:>5.2f}x | "
-              f"UTF-8/frame {r['utf8_over_frame']:>5.2f}x | B/token {r['bytes_per_token_v1']:.2f}")
+              f"UTF-8 {r['utf8_bytes']:>5} | "
+              f"JSON/frame {r['json_over_frame']:>5.2f}x | "
+              f"UTF-8/frame {r['utf8_over_frame']:>5.2f}x | "
+              f"B/token {r['bytes_per_token_v1']:.2f}")
     s = fs["summary"]
     print(f"  mean: v0.1 frame {s['frame_v1_bytes_mean']:.1f} B | "
           f"JSON/frame {s['json_over_frame_mean']:.2f}x | "
           f"v0.2 signed overhead +{s['v2_signed_overhead_bytes']} B")
-    print(f"restart resilience: {rr['delivered_after_restart']}/{rr['offline_messages']} "
-          f"delivered across restart | FIFO token-exact {rr['fifo_token_exact']} | "
-          f"live {rr['live_delivered']}/{rr['online_messages']} token-exact {rr['live_token_exact']} | "
+    print(f"restart resilience: {rr['delivered_after_restart']}/"
+          f"{rr['offline_messages']} delivered across restart | "
+          f"FIFO token-exact {rr['fifo_token_exact']} | "
+          f"live {rr['live_delivered']}/{rr['online_messages']} "
+          f"token-exact {rr['live_token_exact']} | "
           f"rejoin duplicates {rr['rejoin_duplicates']}")
     print(f"  join+drain after restart: {rr['join_plus_drain_seconds']:.3f} s | "
-          f"live deliveries before restart (receiver offline): {rr['delivered_before_restart']} | "
+          f"live deliveries before restart "
+          f"(receiver offline): {rr['delivered_before_restart']} | "
           f"spool files: {', '.join(rr['spool_dir_files'])}")
     print(line)
     print("ALL CHECKS PASSED")
@@ -432,7 +445,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         description="token-transport primary-statistics benchmarks (ROADMAP S1)")
     ap.add_argument("--smoke", action="store_true",
-                    help="reduced iterations + loose sanity bounds (CI job bench-smoke)")
+                    help="reduced iterations + loose bounds (CI job bench-smoke)")
     ap.add_argument("--json", metavar="PATH",
                     help="write machine-readable results JSON to PATH")
     args = ap.parse_args(argv)

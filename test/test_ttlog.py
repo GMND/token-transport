@@ -202,7 +202,8 @@ class TestInProcessSinks(unittest.TestCase):
         self.assertFalse(accepted)
         bad = Complaint(channel=1001, target="mallory", reason="noise",
                         evidence={}, complainant="alice").sign(nodes["alice"])
-        bad.signature = ("00" if bad.signature[:2] != "00" else "11") + bad.signature[2:]
+        first = "00" if bad.signature[:2] != "00" else "11"
+        bad.signature = first + bad.signature[2:]
         accepted, _ = qb.file(bad, hub)
         self.assertFalse(accepted)
         # quorum ban: alice + bob complain for real -> ban issued + applied

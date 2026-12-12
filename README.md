@@ -49,6 +49,14 @@ Run the test suite:
 python -m pytest test/ -q
 ```
 
+Lint gate (ruff — pycodestyle/pyflakes + pydocstyle docstring rules; config
+in `pyproject.toml`, enforced in CI):
+
+```bash
+python -m pip install ruff==0.15.12
+python -m ruff check .
+```
+
 Run the 5-phase demo (registry → onboarding → transport → rogue-node ban → strict-channel attacks):
 
 ```bash

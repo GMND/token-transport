@@ -25,6 +25,13 @@ class RegistryError(ValueError):
 
 @dataclass(frozen=True)
 class Family:
+    """One pinned tokenizer family: name, channel, license, and the SHA-256 pin.
+
+    ``sha256`` is the hash of the official tokenizer file a node must
+    present at join time (spec v0.1 §2); ``tokenizer_path`` is resolved
+    relative to the registry file's directory.
+    """
+
     name: str
     channel: int
     license: str
@@ -36,7 +43,19 @@ class Family:
 
 
 class Registry:
+    """Loader and verifier for registry.json (spec v0.1 §2).
+
+    Reads the pinned family table once and verifies presented tokenizer
+    files against the SHA-256 pins — access control over *which model
+    families* may connect, never over what a node says.
+    """
+
     def __init__(self, path):
+        """Load and parse the registry JSON at ``path``.
+
+        Family ``tokenizer_path`` entries resolve relative to the registry
+        file's directory.
+        """
         self.path = Path(path)
         doc = json.loads(self.path.read_text(encoding="utf-8"))
         self.version = doc.get("registry_version", "0")
@@ -55,16 +74,19 @@ class Registry:
             )
 
     def family(self, name: str) -> Family:
+        """Return the Family for ``name``; RegistryError if unknown."""
         try:
             return self._families[name]
         except KeyError:
             raise RegistryError(f"unknown tokenizer family: {name!r}")
 
     def families(self) -> dict:
+        """Return a copy of the full {name: Family} table."""
         return dict(self._families)
 
     @staticmethod
     def sha256_file(path) -> str:
+        """Return the hex SHA-256 of a file (streamed in 1 MiB chunks)."""
         h = hashlib.sha256()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):

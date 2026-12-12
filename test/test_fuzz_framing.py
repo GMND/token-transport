@@ -61,10 +61,10 @@ GOLDEN_V1_MIN = bytes.fromhex("54540101016e000101")
 
 
 def build_corpus():
-    """Valid wire frames the mutations are derived from.
+    """Return the valid wire frames the mutations are derived from.
 
-    Returns a list of bytes; every member decodes cleanly (asserted here,
-    so a future encode-side regression fails loudly before the fuzz runs).
+    Every member decodes cleanly (asserted here, so a future encode-side
+    regression fails loudly before the fuzz runs).
     """
     corpus = [
         GOLDEN_V1_ALICE,

@@ -102,7 +102,8 @@ class TestNodeHub(unittest.TestCase):
         # traffic framed for another channel is not delivered to channel-1001 nodes
         from proto.framing import decode_frame, encode_frame
         alice = make_node(self.hub, self.registry, "alice", self.td)
-        deliveries = self.hub.publish(decode_frame(encode_frame(2002, "ghost", 1, [5, 6, 7])))
+        wire = encode_frame(2002, "ghost", 1, [5, 6, 7])
+        deliveries = self.hub.publish(decode_frame(wire))
         self.assertEqual(deliveries, 0)  # no subscribers on channel 2002
         self.assertIsNone(alice.recv(timeout=0.2))
 

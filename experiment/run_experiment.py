@@ -37,7 +37,8 @@ REGISTRY_PATH = ROOT / "registry" / "registry.json"
 TOKENIZER_PATH = ROOT / "registry" / "tokenizers" / "qwen3-tokenizer.json"
 
 HONEST_MESSAGES = [
-    ("alice", "bob", "Sync request: job 42 finished, checksum 9f2ac1. Awaiting your ack."),
+    ("alice", "bob",
+     "Sync request: job 42 finished, checksum 9f2ac1. Awaiting your ack."),
     ("bob", "alice", "Ack received. Checksum matches. Handing off shard 7 to you."),
     ("alice", "bob", "Shard 7 accepted. Registry snapshot uploaded, hash verified."),
 ]
@@ -47,6 +48,7 @@ ROGUE_TOKENS_PER_ROUND = 48
 
 
 def banner(title):
+    """Print a ``====`` banner around a demo section title."""
     print()
     print("=" * 72)
     print(title)
@@ -54,6 +56,7 @@ def banner(title):
 
 
 def write_node_config(tmpdir: Path, node_id: str) -> Path:
+    """Write a qwen3 node config JSON for ``node_id``; return its path."""
     cfg = {
         "node_id": node_id,
         "family": "qwen3",
@@ -65,6 +68,7 @@ def write_node_config(tmpdir: Path, node_id: str) -> Path:
 
 
 def main() -> int:
+    """Drive the 5-phase experiment end to end; return the exit code."""
     random.seed(42)  # reproducible rogue traffic
     # Opt-in structured logging (ROADMAP A3): TT_LOG=<path.jsonl> writes
     # every node/hub/spool/moderation event of the run as JSONL. Unset =
@@ -145,10 +149,12 @@ def main() -> int:
         banner("PHASE 4 — Rogue node: random token ids -> detection -> quorum ban")
         rogue_frames = []
         for r in range(ROGUE_ROUNDS):
-            rogue_ids = [random.randrange(fam.vocab_size) for _ in range(ROGUE_TOKENS_PER_ROUND)]
+            rogue_ids = [random.randrange(fam.vocab_size)
+                         for _ in range(ROGUE_TOKENS_PER_ROUND)]
             nodes["mallory"].send_raw(rogue_ids)
             rogue_frames.append(rogue_ids)
-            print(f"round {r + 1}: mallory emitted {ROGUE_TOKENS_PER_ROUND} random token ids")
+            print(f"round {r + 1}: mallory emitted "
+                  f"{ROGUE_TOKENS_PER_ROUND} random token ids")
 
         print()
         print("peer evaluation (alice-side and bob-side profiles):")
@@ -203,7 +209,8 @@ def main() -> int:
 
         # verify the ban record signatures against hub-registered keys
         sigs_ok = all(
-            verify_signature(hub.public_key(1001, c.complainant), c.canonical(), c.signature)
+            verify_signature(hub.public_key(1001, c.complainant),
+                             c.canonical(), c.signature)
             for c in qb.complaints)
         print(f"  all ban signatures verify against registered keys: {sigs_ok}")
         if not sigs_ok or ban_record is None:
@@ -229,7 +236,9 @@ def main() -> int:
         # honest traffic still flows
         nodes["alice"].send("Channel clear after ban. Resuming sync.")
         got = nodes["bob"].recv(timeout=1.0)
-        ok = got is not None and nodes["bob"].decode(got) == "Channel clear after ban. Resuming sync."
+        ok = (got is not None
+              and nodes["bob"].decode(got)
+              == "Channel clear after ban. Resuming sync.")
         print(f"  honest traffic post-ban: {'PASS' if ok else 'FAIL'}")
         if not ok:
             failures.append("post-ban honest traffic")
@@ -298,6 +307,7 @@ def main() -> int:
 
 
 def finish(failures):
+    """Print the RESULT banner and the pass/fail verdict; return the exit code."""
     banner("RESULT")
     if failures:
         print(f"EXPERIMENT FAILED: {failures}")

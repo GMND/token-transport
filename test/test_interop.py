@@ -34,7 +34,7 @@ REGISTRY_PATH = Path(__file__).resolve().parents[1] / "registry" / "registry.jso
 # --- spec v0.2 section 2: canonical vocab fingerprint -----------------------
 
 def vocab_sha256(vocab):
-    """SHA-256 of the canonical serialization of a model.vocab dict.
+    r"""SHA-256 of the canonical serialization of a model.vocab dict.
 
     Spec v0.2 section 2: sort pairs by id ascending; serialize each as
     compact JSON [token, id] (ensure_ascii=False, separators (",", ":"));
@@ -43,14 +43,16 @@ def vocab_sha256(vocab):
     h = hashlib.sha256()
     for token, tid in sorted(vocab.items(), key=lambda kv: kv[1]):
         h.update(
-            json.dumps([token, tid], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            json.dumps([token, tid], ensure_ascii=False,
+                       separators=(",", ":")).encode("utf-8")
             + b"\n"
         )
     return h.hexdigest()
 
 
 def load_vocab(family):
-    doc = json.loads((TOKENIZERS / f"{family}-tokenizer.json").read_text(encoding="utf-8"))
+    path = TOKENIZERS / f"{family}-tokenizer.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
     return doc["model"]["vocab"]
 
 
@@ -65,38 +67,40 @@ SPEC_REFS = {
 }
 
 # Alias-side files: official HF releases, downloaded + fingerprinted 2026-12-10
-# (Cycle 57). NOT pinned in the repo — recorded constants only.
+# (Cycle 57). NOT pinned in the repo — recorded constants only. The 64-hex
+# sha256 pins stay on ONE line (noqa: E501) so they remain greppable against
+# registry.json — splitting the literals would break that verification flow.
 ALIAS_FILES = {
     "qwen3.5": {
         "source": "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/tokenizer.json",
-        "file_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "file_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",  # noqa: E501
         "size": 12807982,
         "vocab_entries": 248044,
-        "vocab_sha256": "b02c36a79717fe64a09aa2cbb8f3e05c6aa8c0132877ed8d8e9775d8a17f348e",
+        "vocab_sha256": "b02c36a79717fe64a09aa2cbb8f3e05c6aa8c0132877ed8d8e9775d8a17f348e",  # noqa: E501
         "alias_of": "qwen4",
     },
     "qwen2.5": {
         "source": "https://huggingface.co/Qwen/Qwen2.5-7B/resolve/main/tokenizer.json",
-        "file_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "file_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",  # noqa: E501
         "size": 7031645,
         "vocab_entries": 151643,
-        "vocab_sha256": "2c8b01f54eb1f16e0fb33cd7e38b5c335d870fd98d6c434431aa731e57f84ece",
+        "vocab_sha256": "2c8b01f54eb1f16e0fb33cd7e38b5c335d870fd98d6c434431aa731e57f84ece",  # noqa: E501
         "alias_of": "qwen3",
     },
     "deepseek-v3": {
         "source": "https://huggingface.co/deepseek-ai/DeepSeek-V3/resolve/main/tokenizer.json",
-        "file_sha256": "621ac2e32d0dba658404412318818aaa8ce8cda492e59830109d8da6b517fb41",
+        "file_sha256": "621ac2e32d0dba658404412318818aaa8ce8cda492e59830109d8da6b517fb41",  # noqa: E501
         "size": 7847652,
         "vocab_entries": 128000,
-        "vocab_sha256": "f904c10e19d27b390e445e7566406b0360fbff0de946e214954615d986e79749",
+        "vocab_sha256": "f904c10e19d27b390e445e7566406b0360fbff0de946e214954615d986e79749",  # noqa: E501
         "alias_of": "deepseek",
     },
     "deepseek-v3.1": {
         "source": "https://huggingface.co/deepseek-ai/DeepSeek-V3.1/resolve/main/tokenizer.json",
-        "file_sha256": "32b34a41212e92f62e859cbbea121ae705a1fabbf157d9acf22d134ecd8dcf70",
+        "file_sha256": "32b34a41212e92f62e859cbbea121ae705a1fabbf157d9acf22d134ecd8dcf70",  # noqa: E501
         "size": 7847578,
         "vocab_entries": 128000,
-        "vocab_sha256": "f904c10e19d27b390e445e7566406b0360fbff0de946e214954615d986e79749",
+        "vocab_sha256": "f904c10e19d27b390e445e7566406b0360fbff0de946e214954615d986e79749",  # noqa: E501
         "alias_of": "deepseek",
     },
 }

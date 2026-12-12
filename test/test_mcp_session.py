@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from proto.node import Node
-from proto.registry import Registry
 from tt_mcp.session import TransportSession
 
 REPO = Path(__file__).resolve().parents[1]
@@ -27,8 +26,11 @@ def session():
 
 
 def peer_node(session, tmp_path, node_id="peer"):
-    """A plain proto Node on the SAME hub (the counterparty), joined via the
-    config-file surface — exactly how the experiment/demo onboards nodes."""
+    """Return a plain proto Node on the SAME hub (the counterparty).
+
+    Joined via the config-file surface — exactly how the experiment/demo
+    onboards nodes.
+    """
     cfg_path = tmp_path / f"peer-{node_id}.json"
     cfg_path.write_text(json.dumps(
         {"node_id": node_id, "family": "qwen3", "tokenizer": str(QWEN3)}),
@@ -74,7 +76,8 @@ class TestJoinAndStatus:
         assert "unknown tokenizer family" in info["error"]
 
     def test_join_missing_file(self, session):
-        info = session.join("x", "qwen3", REPO / "registry" / "tokenizers" / "nope.json")
+        info = session.join("x", "qwen3",
+                            REPO / "registry" / "tokenizers" / "nope.json")
         assert "not found" in info["error"]
 
     def test_join_hash_mismatch_tampered(self, session, tmp_path):
