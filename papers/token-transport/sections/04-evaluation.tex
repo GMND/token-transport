@@ -18,13 +18,227 @@ counts, plus the exact commands a reviewer runs from a clean clone. This
 section reports those numbers verbatim---no synthetic or aspirational values
 appear anywhere in the paper.
 
-% TODO(D2, ROADMAP Phase D item D2): fill the tables below with the committed
-% numbers from bench/RESULTS.md (at the provenance commit recorded there), each
-% table citing the bench command + commit SHA that produced it. Rule: if a
-% number is not in RESULTS.md, it does not go in the paper. Re-run benches on
-% the CI matrix per the RESULTS.md caveat before filling.
-%
-% Table stubs (booktabs), filled in D2:
-%  - Table: frame size by encoding (binary / JSON / text) on the demo workload.
-%  - Table: throughput and latency by path (text / raw token frames).
-%  - Table: spool durability (offline + online delivery across restart).
+\subsection{Measurement methodology and provenance}
+
+The benchmark drives the real stack end to end: the pinned qwen3 tokenizer
+(channel~1001, SHA-256-verified at every join), real wire bytes, real hub
+instances, and a real store-and-forward spool directory on disk. No mocks and
+no synthetic loaders. Every run carries machine-readable provenance in its
+JSON output (platform, CPU count, Python build, commit SHA, UTC timestamp,
+iteration counts) and enforces a correctness contract before reporting
+\footnote{\texttt{check\_results} in \texttt{bench/bench.py}: delivery counts,
+FIFO token-exactness, frame-size invariants, percentile ordering. A violation
+fails the run with a non-zero exit.}: full-mode iteration counts are 2{,}000
+text frames and 4{,}000 raw frames ($\times$128 token identifiers) for
+throughput, 400 samples per path for latency, and 200 offline + 50 online
+messages for the restart test.
+
+Two committed measurement sources back this section. \textbf{Source~1}, the
+canonical single-host tables in \texttt{bench/RESULTS.md}: commit
+\texttt{faa33c1}, measured 2026-12-12T04:31Z on the development host
+(Windows~11,
+32 CPUs, Python 3.13.13). \textbf{Source~2}, the CI-matrix re-run that
+tables~\ref{tab:throughput}--\ref{tab:latency} report per-OS rows from:
+commit\,\texttt{c891232}, workflow run 48955412073 (2026-12-12T09:01Z) on
+GitHub-hosted ubuntu/macos/windows runners, with the raw per-OS JSON
+committed under \texttt{bench/ci-results/2026-12-12-c891232/}. The matrix
+re-run exists because single-host numbers are not canonical until per-OS rows
+exist (\texttt{RESULTS.md} caveat). The code under measurement is
+functionally identical between the two commits: the only changes in between
+are docstring/lint edits and a decoder error-path hardening (malformed UTF-8
+sender bytes now raise \texttt{FrameError}); no hot path or wire format
+changed---corroborated by the byte-identical frame sizes (Section
+\ref{sec:eval-framesize}) and by the full three-OS test matrix passing at
+\texttt{c891232}.
+
+Reproduction from a clean clone (Source~1 numbers; values vary run to run by
+a few percent---treat them as order-of-magnitude and ratios, not
+constants):
+
+\begin{verbatim}
+git checkout faa33c1
+python -m pip install -e .
+python bench/bench.py --json results.json   # full run; prints the tables
+\end{verbatim}
+
+Source~2 rows reproduce by dispatching
+\texttt{.github/workflows/bench-full-matrix.yml} on any commit (or by running
+the same command per OS); results commit back to \texttt{bench/ci-results/}.
+
+\subsection{Frame size}
+\label{sec:eval-framesize}
+
+Table~\ref{tab:framesize} compares the binary frame against the two baselines
+a JSON or text transport would pay for the same payload: a compact JSON
+envelope carrying the same fields (\texttt{sender}, \texttt{channel},
+\texttt{seq}, \texttt{tokens}) and the raw UTF-8 text. Byte counts are
+deterministic: the three CI-matrix runs reproduce the development-host numbers
+exactly (verified field-by-field against the committed JSON), so the table
+holds on every OS measured.
+
+\begin{table}[t]
+\centering\small
+\caption{Wire-frame size in bytes on the committed demo payloads. Source:
+\texttt{python bench/bench.py --json} (full mode) at commit
+\texttt{faa33c1} (\texttt{bench/RESULTS.md}); identical at \texttt{c891232}
+on all
+three CI-matrix OSes. JSON~$=$ compact envelope
+\texttt{\{sender,channel,seq,tokens\}}.}
+\label{tab:framesize}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Payload & tokens & v0.1 frame & v0.2 signed & JSON & UTF-8 & JSON/frame & UTF-8/frame & B/token \\
+\midrule
+short (``Ack.'')            & 2   & 22  & 87  & 66  & 4   & 3.00$\times$ & 0.18$\times$ & 11.00 \\
+medium (sync request)       & 22  & 54  & 119 & 146 & 66  & 2.70$\times$ & 1.22$\times$ & 2.45 \\
+long (relay paragraph)      & 100 & 220 & 285 & 528 & 516 & 2.40$\times$ & 2.35$\times$ & 2.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reading the table honestly: the frame beats the JSON baseline
+\textbf{2.4--3.0$\times$} at every payload size; the gap narrows as payloads
+grow (varint token identifiers $\sim$2.2--2.5~B/token versus $\sim$5--7 JSON
+characters per token), and the fixed $\sim$20~B header dominates tiny payloads
+(11.00~B/token at 2 tokens; mean v0.1 frame 98.7~B, mean JSON/frame ratio
+2.70$\times$). Against raw UTF-8 text the frame is \emph{larger} for short
+messages (0.18$\times$) and smaller only from $\sim$22 tokens up (1.22$\times$,
+2.35$\times$): the wire carries token identifiers, not text, so ``beats
+UTF-8'' is the wrong claim for tiny payloads---the honest claim is the JSON
+ratio and the bit-exact token transport, not universal byte shrinkage. The
+v0.2 signed manifest adds exactly \textbf{65~B} (length byte + 64~B Ed25519
+signature) over v0.1.
+
+\subsection{Throughput}
+\label{sec:eval-throughput}
+
+Table~\ref{tab:throughput} reports send-path and end-to-end rates on the
+development host and on the three CI-matrix OSes. ``e2e'' is the send loop
+plus receiver drain (wall time from first send to last received frame).
+
+\begin{table}[t]
+\centering\small
+\caption{Throughput, send path (frames/s and tokens/s) and e2e (send loop +
+receiver drain). Source: \texttt{python bench/bench.py --json} (full mode,
+2{,}000 text + 4{,}000 raw$\times$128-token frames): dev host at commit\,
+\texttt{faa33c1} (\texttt{bench/RESULTS.md}); CI rows at commit\,
+\texttt{c891232}, run 48955412073 (\texttt{bench/ci-results/}).}
+\label{tab:throughput}
+\begin{tabular}{llrrrr}
+\toprule
+Machine & path & send frames/s & send tokens/s & e2e frames/s & e2e tokens/s \\
+\midrule
+dev host Win~11 (\texttt{faa33c1}) & text & 8{,}031.5 & 331{,}731 & 6{,}487.9 & 267{,}975 \\
+ & raw & 8{,}182.9 & 1{,}047{,}406 & 7{,}134.5 & 913{,}219 \\
+\midrule
+ubuntu-latest (\texttt{c891232}) & text & 15{,}207.6 & 628{,}135.3 & 10{,}839.7 & 447{,}724.8 \\
+ & raw & 15{,}647.1 & 2{,}002{,}825.3 & 12{,}785.5 & 1{,}636{,}549.0 \\
+macos-latest (\texttt{c891232}) & text & 11{,}369.7 & 469{,}615.5 & 7{,}018.0 & 289{,}872.3 \\
+ & raw & 11{,}217.7 & 1{,}435{,}860.9 & 8{,}336.0 & 1{,}067{,}014.0 \\
+windows-latest (\texttt{c891232}) & text & 10{,}312.9 & 425{,}962.6 & 8{,}075.6 & 333{,}554.3 \\
+ & raw & 9{,}797.5 & 1{,}254{,}078.5 & 8{,}544.3 & 1{,}093{,}670.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The raw path moves \textbf{1.0--2.0 million token identifiers per second}
+through the transport primitive depending on host (1{,}047{,}406 on the dev
+host; 2{,}002{,}825 on the fastest CI runner). The text path's ceiling is
+dominated by tokenization and the small per-frame corpus (2/22/100-token
+messages), not by the wire. Timing is host-dependent: the spread between
+machines exceeds the few-percent run-to-run variance on one machine, so these
+are order-of-magnitude and ratio evidence, not constants.
+
+\subsection{Latency}
+
+Table~\ref{tab:latency} reports per-frame send$\to$receive wall time
+(in-process queue hop; nearest-rank percentiles, $n=400$ per path per run).
+
+\begin{table}[t]
+\centering\small
+\caption{Latency, send$\to$recv per frame, milliseconds (min/p50/p95/p99/max/
+mean). Source: \texttt{python bench/bench.py --json} (full mode): dev host
+at commit\,\texttt{faa33c1} (\texttt{bench/RESULTS.md}); CI rows at commit\,
+\texttt{c891232}, run 48955412073 (\texttt{bench/ci-results/}).}
+\label{tab:latency}
+\begin{tabular}{llrrrrrr}
+\toprule
+Machine & path & p50 & p95 & p99 & min & max & mean \\
+\midrule
+dev host Win~11 (\texttt{faa33c1}) & text & 0.072 & 0.285 & 0.317 & 0.024 & 0.429 & 0.127 \\
+ & raw & 0.125 & 0.130 & 0.131 & 0.122 & 0.155 & 0.126 \\
+\midrule
+ubuntu-latest (\texttt{c891232}) & text & 0.037 & 0.171 & 0.188 & 0.011 & 0.632 & 0.072 \\
+ & raw & 0.062 & 0.073 & 0.075 & 0.060 & 0.104 & 0.063 \\
+macos-latest (\texttt{c891232}) & text & 0.040 & 0.273 & 0.413 & 0.011 & 0.586 & 0.094 \\
+ & raw & 0.079 & 0.189 & 0.221 & 0.076 & 0.970 & 0.091 \\
+windows-latest (\texttt{c891232}) & text & 0.051 & 0.235 & 0.253 & 0.015 & 0.411 & 0.099 \\
+ & raw & 0.101 & 0.114 & 0.130 & 0.097 & 0.220 & 0.103 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every sample is sub-millisecond on every machine, and the latency includes
+Python interpreter and queue overhead, which for sub-0.1~ms samples is the
+dominant term---a networked relay would add wire time on top (out of
+prototype scope). The raw path's median is higher than the text path's on the
+development host by design: every raw sample encodes/decodes a 128-token
+identifier block, while the text median is dominated by the short corpus
+messages; its spread is correspondingly tighter (max/p50 $=1.24$ versus
+$5.96$ on the dev host). On the CI runners the same ordering holds for the
+p50 (raw $0.062$--$0.101$~ms versus text $0.037$--$0.051$~ms).
+
+\subsection{Spool durability (store-and-forward)}
+
+Table~\ref{tab:spool} reports the ROADMAP A1 acceptance contract: a sender
+publishes while the receiver is offline, the hub instance is destroyed and a
+fresh \texttt{Hub(spool\_dir=...)} created over the same directory, and the
+receiver must get every message exactly once, FIFO, token-identifier-exact.
+This is a correctness contract, not a timing measurement, and it holds on the
+development host and on all three CI-matrix OSes (the bench fails with a
+non-zero exit if any part of it is violated).
+
+\begin{table}[t]
+\centering\small
+\caption{Store-and-forward durability across hub restarts. Source:
+\texttt{python bench/bench.py --json} (full mode, 200 offline + 50 online
+messages): dev host at commit\,\texttt{faa33c1} (\texttt{bench/RESULTS.md});
+contract re-verified on all three CI-matrix OSes at commit\,
+\texttt{c891232}, run 48955412073.}
+\label{tab:spool}
+\begin{tabular}{lr}
+\toprule
+Check & result (all four runs) \\
+\midrule
+Messages published while receiver offline   & 200 \\
+Live deliveries before restart (must be 0)  & 0 \\
+Delivered after hub restart + receiver join & 200/200 \\
+FIFO order + token-id bit-exactness         & exact (all 200) \\
+Online phase: live delivery                 & 50/50 token-exact \\
+Duplicates after second restart + rejoin    & 0 \\
+Spool files                                 & \texttt{channel\_1001.log}, \texttt{channel\_1001.cursors.json} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Durability is OS-level and the delivery contract is deterministic; only the
+join+drain wall time varies by host (it includes tokenizer load and the
+registry hash check): 0.482~s on the development host, 0.268~s (ubuntu),
+0.252~s (macos), and 0.414~s (windows) on the CI-matrix runners. ``Restart'' means hub-instance destruction plus
+recreation over the same spool directory---the same bar as the spool
+acceptance test in \texttt{test/test\_spool.py}; for the in-process prototype
+a process-level restart adds nothing to delivery semantics.
+
+\subsection{What these numbers are -- and are not}
+
+They are transport-primitive numbers on one host, in-process and
+single-threaded: no sockets, no relay chain, no fsync knob yet (the spool is
+append+flush). What is deterministic and OS-independent: the frame-size byte
+counts (Table~\ref{tab:framesize}) and the delivery contract
+(Table~\ref{tab:spool}), both verified identical across three operating
+systems and two commits. What is host-dependent: throughput and latency
+(Tables~\ref{tab:throughput}--\ref{tab:latency}); they are reported per-OS so
+no single machine is quoted as canonical. Every number above appears verbatim
+in \texttt{bench/RESULTS.md} with the command, commit SHA, and machine that
+produced it, and every CI number traces to a committed JSON artifact under
+\texttt{bench/ci-results/}.

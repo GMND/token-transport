@@ -112,3 +112,64 @@ delivery semantics).
   and report per-OS rows before quoting anything as canonical.
 - Latency includes Python interpreter + queue overhead, which for
   sub-0.1 ms samples is the dominant term.
+
+## CI matrix re-run (Phase D / paper item D2) — 2026-12-12
+
+This section discharges the Phase D caveat above ("re-run on the CI matrix
+and report per-OS rows before quoting anything as canonical"). The FULL bench
+(real iteration counts, `--json`) ran on the GitHub-hosted runner matrix via
+`.github/workflows/bench-full-matrix.yml`; the raw per-OS JSON is committed
+under `bench/ci-results/2026-12-12-c891232/` (bot commit `91582cc`).
+
+| | |
+|---|---|
+| Workflow run | bench-full-matrix run 48955412073 (workflow_dispatch, 2026-12-12T09:01Z) |
+| Commit measured | `c891232` — bench hot paths functionally identical to `faa33c1`: the only changes since are docstring/lint edits plus a decoder error-path hardening (malformed UTF-8 sender now raises `FrameError`); no hot-path or wire-format change — wire bytes identical (determinism check below), full test suite green on all three OSes at `c891232` |
+| Runners | ubuntu-latest: Linux 7.0.0-1018-aws x86-64, 4 CPUs, Python 3.13.18 · macos-latest: macOS 26.7.3 arm64, 3 CPUs, Python 3.13.17 · windows-latest: Windows Server 2025 (10.0.26100), 4 CPUs, Python 3.13.17 |
+| Command | `python bench/bench.py --json bench-<os>.json` (full mode — same iteration counts as the tables above) |
+
+Reproduce: dispatch `bench-full-matrix.yml` (Actions tab → Run workflow) on
+any commit, or run the command above per OS locally; results commit back to
+`bench/ci-results/`.
+
+### Throughput per OS (send path)
+
+| OS | path | send frames/s | send tokens/s | e2e frames/s | e2e tokens/s |
+|---|---|---|---|---|---|
+| ubuntu-latest | text | 15,207.6 | 628,135.3 | 10,839.7 | 447,724.8 |
+| ubuntu-latest | raw | 15,647.1 | 2,002,825.3 | 12,785.5 | 1,636,549.0 |
+| macos-latest | text | 11,369.7 | 469,615.5 | 7,018.0 | 289,872.3 |
+| macos-latest | raw | 11,217.7 | 1,435,860.9 | 8,336.0 | 1,067,014.0 |
+| windows-latest | text | 10,312.9 | 425,962.6 | 8,075.6 | 333,554.3 |
+| windows-latest | raw | 9,797.5 | 1,254,078.5 | 8,544.3 | 1,093,670.1 |
+
+### Latency per OS (ms, send → recv, n=400 per path)
+
+| OS | path | p50 | p95 | p99 | min | max | mean |
+|---|---|---|---|---|---|---|---|
+| ubuntu-latest | text | 0.037 | 0.171 | 0.188 | 0.011 | 0.632 | 0.072 |
+| ubuntu-latest | raw | 0.062 | 0.073 | 0.075 | 0.060 | 0.104 | 0.063 |
+| macos-latest | text | 0.040 | 0.273 | 0.413 | 0.011 | 0.586 | 0.094 |
+| macos-latest | raw | 0.079 | 0.189 | 0.221 | 0.076 | 0.970 | 0.091 |
+| windows-latest | text | 0.051 | 0.235 | 0.253 | 0.015 | 0.411 | 0.099 |
+| windows-latest | raw | 0.101 | 0.114 | 0.130 | 0.097 | 0.220 | 0.103 |
+
+### Determinism + contract checks (all three OSes)
+
+- Frame-size byte counts identical across all three OSes and equal to the
+  tables above (the encoding is deterministic; verified field-by-field
+  against the committed JSON).
+- Restart-resilience contract holds on all three OSes: 200/200 delivered
+  across restart, FIFO token-exact, 0 live deliveries while the receiver was
+  offline, 50/50 live token-exact, 0 duplicates after a second restart +
+  rejoin. Join+drain after restart: 0.268 s (ubuntu), 0.252 s (macos),
+  0.414 s (windows).
+- The correctness contract (`check_results`) passed on every run — a
+  violation fails the bench with a non-zero exit.
+
+Reading honestly: timing numbers are host-dependent — the CI runners outpace
+the development host here, and the spread between hosts is larger than the
+few-percent run-to-run variance on one machine. Treat them as
+order-of-magnitude + ratios, not constants — the same rule as the tables
+above. Byte counts and delivery contracts are deterministic and
+OS-independent.
