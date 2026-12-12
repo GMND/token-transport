@@ -178,13 +178,32 @@ def decode_frame(data: bytes) -> Frame:
     raise FrameError(f"unsupported version {version[0]}")
 
 
+def _read_sender(stream, length: int) -> str:
+    """Read the sender field and UTF-8-decode it, mapping bad bytes to
+    FrameError.
+
+    S2 fuzz hardening (ROADMAP Phase S): a mutated wire frame can carry
+    arbitrary bytes in the sender field, and ``str.decode`` would raise
+    UnicodeDecodeError — escaping ``decode_frame`` as a non-FrameError and
+    breaking the wire contract "malformed input raises exactly FrameError"
+    (pinned by test/test_fuzz_framing.py). Sender is a UTF-8 node id per
+    spec v0.1 section 3; anything else is malformed framing.
+    """
+    raw = stream.read(length)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise FrameError("sender id is not valid UTF-8") from exc
+
+
 def _decode_v1(stream) -> Frame:
-    """Legacy body parse (unchanged; trailing bytes stay tolerated)."""
+    """Legacy body parse (trailing bytes stay tolerated; invalid-UTF-8
+    sender -> FrameError, S2 hardening)."""
     channel = read_varint(stream)
     sender_len = stream.read(1)
     if not sender_len:
         raise FrameError("truncated frame")
-    sender = stream.read(sender_len[0]).decode("utf-8")
+    sender = _read_sender(stream, sender_len[0])
     seq = read_varint(stream)
     n = read_varint(stream)
     tokens = [read_varint(stream) for _ in range(n)]
@@ -197,7 +216,7 @@ def _decode_v2(stream) -> Frame:
     sender_len = stream.read(1)
     if not sender_len:
         raise FrameError("truncated frame")
-    sender = stream.read(sender_len[0]).decode("utf-8")
+    sender = _read_sender(stream, sender_len[0])
     seq = read_varint(stream)
     n = read_varint(stream)
     tokens = [read_varint(stream) for _ in range(n)]
