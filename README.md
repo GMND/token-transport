@@ -9,12 +9,14 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (85 tests + a 5-phase demo, results below), but this is a
-> design-stage project: the hub is in-process only, and `0x01` frames are not
-> yet signed on the wire — v0.3 (per-frame sender authentication +
-> anti-replay) is **adopted at spec level** (`spec/SPEC.md` Part II); the
-> `0x02` implementation is the next increment. An **MCP server** ships today:
-> any agent framework can drive the transport (below). Feedback and issues are
+> are validated (185 tests + 33 subtests + a 5-phase demo, results below),
+> including v0.3 wire-level sender authentication + anti-replay: `0x02`
+> per-frame Ed25519 signed manifests, enforced by the hub on **strict**
+> channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
+> 2026-12-12). `0x01` frames remain unsigned on `legacy` channels **by
+> design** — the §10 backward-compat window. Still design-stage: the hub is
+> in-process only (no relay network yet). An **MCP server** ships today: any
+> agent framework can drive the transport (below). Feedback and issues are
 > welcome.
 
 ## Why token IDs?
@@ -139,7 +141,8 @@ it against a spawned server process with a real MCP client.
 | Path | What |
 |---|---|
 | `spec/SPEC.md` | **the canonical specification** (start here) |
-| `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted at spec level) |
+| `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted + implemented) |
+| `CHANGELOG.md` | release history (protocol + package versions) |
 | `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
@@ -173,16 +176,17 @@ versioned records below, which stay in the repo as the audit trail:
   (admission vs artifact, `join_by_vocab`/`variants`).
 - `spec/v0.2.1.md` — text-only revision: §6 Security Considerations (threat
   model T1–T6, mitigations in place, known gaps G1–G6).
-- `spec/v0.3.md` — **adopted at spec level (2026-12-11), implementation
-  pending**: wire-level sender authentication + anti-replay (per-frame Ed25519
-  signed manifest, hub `legacy`/`auth` modes, strict `seq` monotonicity,
-  join-time attestation records).
+- `spec/v0.3.md` — **adopted 2026-12-11, implemented 2026-12-12**:
+  wire-level sender authentication + anti-replay (per-frame Ed25519 signed
+  manifest, hub `legacy`/`strict` modes, strict `seq` monotonicity; the §9.4
+  join-time attestation record is pending).
 
 ## Honest caveats
 
 - In-process hub only — no relay network yet.
-- Frames are unsigned on the wire (`0x01`); v0.3 is adopted at spec level and
-  the `0x02` implementation is pending.
+- On `legacy` channels frames are unsigned (`0x01`) by design (§10 compat
+  window); strict channels enforce `0x02` signed manifests. Join-time
+  attestation records (spec §9.4) are not yet implemented.
 - Unigram-profile moderation is a prototype signal; production needs
   model-based perplexity + reputation mechanics.
 - Bundled tokenizer files are governed by their own licenses (per

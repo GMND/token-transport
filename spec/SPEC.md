@@ -1,8 +1,8 @@
 # Token-Transport Protocol — Canonical Specification
 
-**Canonical v1.0** (2026-12-11) · wire format `0x01` (implemented) + `0x02`
-(adopted, implementation pending) · registry `0.2` · reference implementation
-`proto/` + `tt_mcp/` (MCP server)
+**Canonical v1.0** (2026-12-11, updated 2026-12-12) · wire format `0x01`
+(legacy channels) + `0x02` signed manifests — **both implemented** · registry
+`0.2` · reference implementation `proto/` + `tt_mcp/` (MCP server)
 
 This is the single canonical specification for token-transport. It consolidates
 the versioned documents `v0.1.md`–`v0.3.md` (retained as historical records —
@@ -13,7 +13,7 @@ in RFC 2119.
 | Part | Sections | Content | Status |
 |------|----------|---------|--------|
 | I | §1–§7 | registry, `0x01` wire format, onboarding, hub, moderation, security posture | **NORMATIVE — implemented** by `proto/`, test-pinned |
-| II | §8–§11 | v0.3: per-frame signed manifests (`0x02`), auth channel modes, anti-replay | **ADOPTED at spec level 2026-12-11**; implementation is tracked product increment #17 — `0x01` remains the only shipped wire version until it lands |
+| II | §8–§11 | v0.3: per-frame signed manifests (`0x02`), strict channel modes, anti-replay | **ADOPTED 2026-12-11 · IMPLEMENTED 2026-12-12** (increment #17): framing `proto/framing.py`, node signing `proto/node.py`, hub enforcement `proto/hub.py`, demo phase 5; pinned by `test/test_v03_security.py`. Scoped exception: the §9.4 attestation *record* (`vocab_sha256` per registration) is pending (#39) |
 | III | §12–§14 | versioning/adoption, out of scope, provenance | informational |
 
 ## Part I — Normative core (implemented)
@@ -188,11 +188,13 @@ ids in the vocabulary range (test-pinned).
 13-token message (experiment phase 3, seed 42): binary frame **49 B** vs JSON
 `{"tokens": [...]}` **123 B** (**60% smaller**) vs raw UTF-8 text **66 B**.
 
-#### 3.4 Known limitation
+#### 3.4 Known limitation of `0x01` (by design on `legacy` channels)
 
-`0x01` frames are NOT signed on the wire — the hub trusts the sender field
-within a channel (gap G1, §7.3). Per-frame sender authentication + anti-replay
-are specified in Part II (adopted; implementation pending).
+`0x01` frames are NOT signed on the wire — within a `legacy` channel the hub
+trusts the sender field (gap G1, §7.3). That is the intended content of the
+§10 backward-compat window: `legacy` channels keep exactly the pre-v0.3
+behavior. On **strict** channels the limitation does not apply — every
+published frame MUST be a `0x02` signed manifest (Part II, implemented).
 
 ### 4. Nodes and onboarding
 
@@ -302,17 +304,18 @@ compromise, resource-exhaustion DoS, side channels.
 |---|---|---|
 | T2 | Join-time file `sha256` verification — mismatch refuses the join; variant admission gated at curation time (§2.3) | `proto/registry.py`; §2 |
 | T1 | Peer evaluation signals (§6) + signed complaints + signature-verified quorum bans | `proto/moderation.py`, `proto/hub.py` |
-| T3 (partial) | Ed25519 identity registered per `(channel, node_id)` at join; complaints/bans signature-verified. Wire frames remain unsigned (G1) | `proto/node.py` |
+| T3 (partial) | Ed25519 identity registered per `(channel, node_id)` at join; complaints/bans signature-verified; on strict channels every frame is signature-verified (§8.2, implemented). `legacy`-channel frames remain unsigned (G1, by §10 design) | `proto/node.py`, `proto/hub.py` |
 | T6 | Every entry pins `sha256` + `source` + `vocab_sha256`; fingerprints test-pinned end-to-end; registry changes flow through git | `registry/`, `test/` |
 | format | Version byte `0x01`; unsupported versions rejected at decode (§3.2) | `proto/framing.py` |
 
 #### 7.3 Gaps and their named homes
 
 - **G1 — Unsigned wire frames** (T3): fixed by `0x02` signed manifests —
-  Part II, **adopted at spec level 2026-12-11**, implementation pending (#17).
-  Until then, OPEN on the wire.
-- **G2 — Advisory `seq`** (T4): fixed by enforced monotonic `seq` in `auth`
-  mode — Part II, same status as G1.
+  Part II, adopted 2026-12-11 and **implemented 2026-12-12**: strict channels
+  reject unsigned frames (`StrictChannelError` reason `unsigned`;
+  `test/test_v03_security.py`). OPEN only on `legacy` channels, by §10 design.
+- **G2 — Advisory `seq`** (T4): fixed by the enforced monotonic `seq` of
+  §9.3 on strict channels — **implemented 2026-12-12**, same increment as G1.
 - **G3 — In-process hub**: ban state in-memory, no persistence, no transport
   security, no multi-hub consensus. Named fix: relay network + persistent hub
   (future increment).
@@ -336,15 +339,21 @@ of text does not).
 
 ## Part II — v0.3: wire-level sender authentication + anti-replay
 
-**Adopted at spec level 2026-12-11 (issue #33); implementation PENDING**
-(tracked as product increment #17). The demand gate that held v0.3 as DRAFT
-was retired by owner directive 2026-12-11 ("you decide, act, report — no more
+**Adopted at spec level 2026-12-11 (issue #33); IMPLEMENTED 2026-12-12**
+(product increment #17: `0x02` framing → node signing → hub enforcement →
+demo phase 5 → this doc flip). The demand gate that held v0.3 as DRAFT was
+retired by owner directive 2026-12-11 ("you decide, act, report — no more
 gates you invented yourself"). Consequences of adoption:
 
-- This Part is the normative definition of wire version `0x02`.
-- `0x01` remains the only SHIPPED wire version until #17 lands; `legacy`
-  channel mode (§9.1) is byte-identical to current behavior, so nothing about
-  the prototype changes.
+- This Part is the normative definition of wire version `0x02`, now shipped
+  in `proto/framing.py` (encode/decode), `proto/node.py` (signing + strict
+  modes) and `proto/hub.py` (enforcement).
+- BOTH wire versions ship: `0x01` on `legacy` channels (byte-identical to
+  pre-v0.3 behavior — the §10 compat window) and `0x02` on strict channels.
+- One scoped exception: §9.4's attestation *record* (storing `vocab_sha256`
+  per registration) is NOT yet implemented — the hub records the registered
+  public key but not the vocab fingerprint (tracked as #39; the registry file
+  carries `vocab_sha256` since v0.2 and the §9.5 binding stays transitive).
 - No registry change: `registry_version` stays `0.2`.
 
 v0.3 is deliberately narrow: it closes exactly G1/G2 (T3/T4) and touches
@@ -378,7 +387,7 @@ everything before `sig_len` (`magic … tokens`, version byte `0x02`). No
 canonicalization: the signed bytes are the wire prefix itself, and the prefix
 length is self-delimiting from the frame's own fields.
 
-Verification order at the hub (or any receiver) in `auth` mode:
+Verification order at the hub (or any receiver) in `strict` mode:
 
 1. Parse the prefix; reject if `version != 0x02` or `sig_len != 0x40`.
 2. Look up the public key registered for `(channel, sender)`; reject unknown
@@ -412,36 +421,41 @@ a compromised relay between hubs must not be able to forge).
 
 ### 9. Hub enforcement — channel modes, registration, anti-replay
 
-#### 9.1 `legacy` vs `auth`
+#### 9.1 `legacy` vs `strict` (the `auth` alias)
 
-The hub carries a per-channel mode:
+The hub carries a per-channel mode. The shipped name is **`strict`** (the
+v0.3 draft called it `auth`; `set_channel_mode` on hub and node accepts both
+spellings and normalizes to `strict`):
 
 - **`legacy`** (default): `0x01` behavior exactly — self-declared sender,
-  advisory `seq`, ban list only. Existing channels and the experiment are
-  unaffected.
-- **`auth`**: `0x02` frames only, with the full §8.2 check set. `0x01` frames
-  are rejected on `auth` channels.
+  advisory `seq`, ban list only. Existing channels are unaffected.
+- **`strict`**: `0x02` frames only, with the full §8.2 check set. `0x01`
+  frames are rejected on strict channels (`StrictChannelError`, reason
+  `unsigned`).
 
 The version byte is the discriminator — no negotiation handshake, and a mixed
 fleet degrades safely (old decoders reject new frames at the version byte;
-new hubs reject old frames on `auth` channels by design).
+new hubs reject old frames on strict channels by design).
 
 #### 9.2 Key registration policy (rotation and conflicts)
 
-- A join whose `(channel, node_id)` already has a registered key is **rejected**
-  unless it carries a signature from the currently registered key (rotation)
-  or an explicit hub-operator override. In the prototype the hub is in-process
-  and joins are operator-mediated, so the override is the default path; the
-  policy exists so a future network transport does not inherit a silent
-  key-overwrite/takeover hole.
+- Shipped prototype behavior: `Hub.join` **replaces** the registered key for
+  `(channel, node_id)` and resets the `seq` state (a new key is a new
+  session); joins are operator-mediated because the hub is in-process (G3),
+  and operator mediation is what makes replacement safe today.
+- Future network transport MUST enforce: a join whose `(channel, node_id)`
+  already has a registered key is **rejected** unless it carries a signature
+  from the currently registered key (rotation) or an explicit hub-operator
+  override — otherwise silent key overwrite becomes a takeover hole.
 - A banned `(channel, node_id)` cannot re-join; the ban record survives
-  re-registration attempts.
+  re-registration attempts (shipped: the ban check runs first in `join`).
 - A successful re-registration **replaces the key and resets the `seq` state**
-  for that `(channel, sender)` — a new key is a new session.
+  for that `(channel, sender)` — implemented; the §9.3 restart semantics
+  depend on it.
 
 #### 9.3 Anti-replay semantics
 
-In `auth` mode the hub keeps `last_seq[(channel, sender)]` and accepts a frame
+In `strict` mode the hub keeps `last_seq[(channel, sender)]` and accepts a frame
 only if `seq > last_seq`; otherwise it rejects it as stale/replay and updates
 nothing. Consequences:
 
@@ -469,6 +483,15 @@ making the chain explicit and auditable:
 
 No registry schema change: `vocab_sha256` is already on every entry (§2.2).
 
+**Implementation status (2026-12-12): PARTIAL.** Shipped: the hub records
+`(channel, node_id) → public_key_hex` at join — the enforcement key the §8.2
+check set verifies against — and join-time file-pin verification is unchanged
+(§4). NOT shipped: storing `vocab_sha256` per registration (the audit
+record) — `proto/registry.py`'s `Family` does not expose the fingerprint to
+the hub yet, though the registry file carries it (since v0.2). Tracked as
+#39; until it lands the §9.5 attestation chain is *derivable*
+(`channel → registry entry`) but not *recorded* at join time.
+
 #### 9.5 What the manifest binds — transitive vocab binding
 
 The signed manifest binds `(sender, channel, seq, tokens)` directly. This
@@ -487,7 +510,8 @@ binds `vocab_sha256` per message:
 - Edge case — mid-session registry change (a family re-pin): registrations can
   go stale. Mitigation: a registry update requires affected nodes to re-join;
   the hub SHOULD flag registrations whose recorded `vocab_sha256` no longer
-  matches the current registry entry.
+  matches the current registry entry (pending — depends on the §9.4 record,
+  #39).
 
 ### 10. Migration and backward-compat window
 
@@ -495,20 +519,20 @@ binds `vocab_sha256` per message:
    experiment, tests, and any existing deployment path are unaffected.
 2. To migrate a channel: every member re-joins (prototype: fresh keypair per
    join); the hub confirms all expected members are registered with keys; the
-   operator flips the channel to `auth`.
-3. During the window, `legacy` channels accept `0x01` unchanged; `auth`
+   operator flips the channel to `strict`.
+3. During the window, `legacy` channels accept `0x01` unchanged; `strict`
    channels accept `0x02` only. There is no forced cutover and no mixed-mode
    frame ambiguity (the version byte decides).
 4. No registry change, no re-pinning, no `registry_version` bump.
 
 ### 11. Threat-model mapping — what closes, what stays open
 
-| Threat / gap (§7)      | Pre-v0.3 (0x01 wire)      | v0.3 `auth` channels                          |
+| Threat / gap (§7)      | Pre-v0.3 (0x01 wire)      | v0.3 strict channels                          |
 |------------------------|---------------------------|-----------------------------------------------|
 | T3 sender spoofing / G1| OPEN (frames unsigned)    | **CLOSED** — forgery requires the registered private key; the sender string is bound to the registered key |
 | T4 replay / G2         | OPEN (advisory `seq`)     | **CLOSED** — `seq` is signature-bound and strictly enforced (§9.3) |
 | T1 rogue emitter       | OPEN (moderation only)    | **UNCHANGED** — a valid key does not make emissions honest; the moderation layer (G5) is orthogonal |
-| T2 tampered tokenizer  | MITIGATED (join pin)      | UNCHANGED — and the pin now anchors the frame-trust chain (§9.4) |
+| T2 tampered tokenizer  | MITIGATED (join pin)      | UNCHANGED — and the pin now anchors the frame-trust chain (§9.5 transitive binding) |
 | T5 weaponized ban votes / G4 | OPEN               | **UNCHANGED** — ban-review mechanics are a separate increment |
 | T6 registry poisoning / G6   | OPEN              | **UNCHANGED** — a signed registry would complete the chain; future increment |
 | G3 in-process hub      | OPEN                      | **UNCHANGED** — v0.3 is transport-agnostic; enforcement lives at the hub API |
@@ -517,8 +541,8 @@ binds `vocab_sha256` per message:
 
 ### 12. Versioning and adoption process
 
-- **Wire version byte** (`0x01` shipped; `0x02` adopted at spec level,
-  implementation pending) — the discriminator for frame parsing.
+- **Wire version byte** (`0x01` and `0x02` both shipped — `0x02` enforced on
+  strict channels) — the discriminator for frame parsing.
 - **`registry_version`** (`0.2` current) — bumps only on registry schema
   changes; optional keys are inert under older loaders (pinned by
   `test_registry.py::test_loader_tolerates_v0_2_keys`).
@@ -547,8 +571,9 @@ record §6). Each has a named home in §7.3 or the v0.x records.
 | `spec/v0.1.md` | 2026-12-10 | Original prototype spec: wire format, registry, onboarding, moderation baseline; x402 hook (spec only) |
 | `spec/v0.2.md` | 2026-12-10 | **ADOPTED** registry revision (#12): `registry_version` 0.2, `vocab_sha256` on all 5 entries, adoption record + deferrals |
 | `spec/v0.2.1.md` | 2026-12-10 | Text revision (#15): §6 Security Considerations (T1–T6, G1–G6, citations); §2.1 join-path convention (admission vs artifact) |
-| `spec/v0.3.md` | 2026-12-10 → adopted 2026-12-11 | Full v0.3 draft (#16) with rationale, citations, measurements, alternatives; **adopted at spec level** via #33; implementation = #17 |
-| `spec/SPEC.md` | 2026-12-11 | **This canonical consolidation** (#33, Cycle 210) |
+| `spec/v0.3.md` | 2026-12-10 → adopted 2026-12-11 | Full v0.3 draft (#16) with rationale, citations, measurements, alternatives; **adopted at spec level** via #33; **implemented 2026-12-12** (#17) |
+| `spec/SPEC.md` | 2026-12-11 (updated 2026-12-12) | **This canonical consolidation** (#33, Cycle 210); Part II flipped to implemented at A5.5 |
+| `CHANGELOG.md` | 2026-12-12 | Release history (Keep a Changelog format); created at A5.5 |
 
 Reference implementation: `proto/` (framing, registry, node, hub,
 moderation) + `tt_mcp/` (MCP server: join/send/receive/status). Spec
