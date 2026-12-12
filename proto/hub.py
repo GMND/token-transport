@@ -14,12 +14,41 @@ drained FIFO into a receiver's inbox when it (re)joins, so messages for
 offline or not-yet-joined receivers survive hub restarts. The default
 ``None`` keeps the hub purely in-memory (prototype/experiment behavior
 unchanged).
+
+Strict-channel enforcement (ROADMAP item A5.3, spec v0.3 §8.2/§9):
+``set_channel_mode(ch, "strict" | "legacy")`` — the spec's §9.1 name
+``"auth"`` normalizes to ``"strict"``, as on the node side. Channels
+default to ``"legacy"``: exact 0x01 behavior, ban list only (§10 compat
+window). On a strict channel every published frame must be a 0x02 signed
+manifest passing the full §8.2 check set, in order:
+
+  1. version — 0x01 (unsigned) frames are rejected;
+  2. key — the sender must be registered via ``join(public_key_hex)``;
+  3. signature — Ed25519 over the exact transmitted prefix
+     (``frame_v2_prefix`` rebuilt from the frame's fields; byte-identity
+     with the wire prefix is pinned in test/test_node_signing.py);
+  4. seq — monotonic per (channel, sender): ``seq > last_seq`` or the
+     frame is rejected as replay/reorder (§9.3; gaps are tolerated, and
+     only accepted frames advance ``last_seq``).
+
+Rejected frames are recorded (``rejected`` list, ``hub.publish_rejected``
+log event) and raise ``StrictChannelError`` BEFORE anything is spooled or
+delivered — same ordering contract as ban rejections. Re-registration
+(``join``) replaces the key and resets the seq state for that
+(channel, node_id): a new key is a new session (§9.2). Legacy channels
+route every version unverified (mixed-fleet degradation, §9.1/§10).
 """
 from __future__ import annotations
 
 import queue
 from dataclasses import dataclass, field
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PublicKey,
+)
+
+from .framing import VERSION_V2, frame_v2_prefix
 from .spool import Spool
 from .ttlog import log_event
 
@@ -34,11 +63,49 @@ class BanRecord:
     issued_at: str = ""
 
 
+class StrictChannelError(PermissionError):
+    """A frame was rejected by strict-channel enforcement (ROADMAP A5.3).
+
+    Subclasses ``PermissionError`` so callers that only know the ban-
+    rejection contract keep working unchanged. ``reason`` carries the short
+    code (``unsigned`` / ``unregistered`` / ``bad_signature`` / ``replay``)
+    that also lands in ``Hub.rejected`` and the ``hub.publish_rejected``
+    log event.
+    """
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _verify_frame_signature(public_key_hex: str, frame) -> bool:
+    """Ed25519-verify a v0.2 frame against a registered key (spec §8.2 step 3).
+
+    The signature base is the exact transmitted prefix — rebuilt here from
+    the decoded fields (canonical varints make the rebuild byte-identical
+    to the wire prefix; pinned in test/test_node_signing.py and
+    test/test_v03_security.py). Same semantics as the node-side public
+    ``proto.node.verify_signature``; the hub keeps its own copy so the
+    relay never imports the node/tokenizer stack (layering: a future
+    networked hub — G3 — must not carry node dependencies).
+    """
+    prefix = frame_v2_prefix(frame.channel, frame.sender, frame.seq,
+                             frame.tokens)
+    try:
+        Ed25519PublicKey.from_public_bytes(
+            bytes.fromhex(public_key_hex)).verify(frame.signature, prefix)
+        return True
+    except (InvalidSignature, ValueError):
+        return False
+
+
 class Hub:
     def __init__(self, spool_dir=None):
         self._subs = {}        # channel -> {node_id: Queue}
         self._keys = {}        # (channel, node_id) -> public key hex
         self._bans = {}        # (channel, node_id) -> BanRecord
+        self._channel_modes = {}  # channel -> "strict"|"legacy" (A5.3; default legacy)
+        self._last_seq = {}       # (channel, node_id) -> highest accepted seq (strict, §9.3)
         self.rejected = []     # (sender, channel, reason) for banned traffic
         self.delivered = 0
         # File-backed store-and-forward spool (ROADMAP A1); None = disabled.
@@ -51,6 +118,11 @@ class Hub:
         q = queue.Queue()
         self._subs.setdefault(channel, {})[node_id] = q
         self._keys[(channel, node_id)] = public_key_hex
+        # §9.2: a successful (re-)registration replaces the key and resets
+        # the seq state for that (channel, node_id) — a new key is a new
+        # session, so a restarted node (fresh keypair, seq back at 1) is
+        # not locked out by the previous session's high-water mark.
+        self._last_seq.pop((channel, node_id), None)
         if self.spool is not None:
             # Store-and-forward drain (ROADMAP A1): everything spooled for
             # this node since its cursor lands in its inbox, FIFO, now.
@@ -60,6 +132,28 @@ class Hub:
 
     def public_key(self, channel: int, node_id: str):
         return self._keys.get((channel, node_id))
+
+    # -- channel modes (A5.3; spec v0.3 §9.1/§10) ------------------------
+    def set_channel_mode(self, channel: int, mode: str) -> None:
+        """Set the enforcement mode for one channel.
+
+        "strict" (ROADMAP A5.3 wording; spec §9.1 calls it "auth" — both
+        are accepted and normalize to "strict", as on the node side)
+        requires 0x02 signed manifests passing the full §8.2 check set.
+        "legacy" keeps exact 0x01 behavior (self-declared sender, advisory
+        seq, ban list only — the §10 compat window). Default: "legacy".
+        """
+        if mode in ("strict", "auth"):
+            self._channel_modes[channel] = "strict"
+        elif mode == "legacy":
+            self._channel_modes[channel] = "legacy"
+        else:
+            raise ValueError(
+                f"unknown channel mode {mode!r} (expected strict|auth|legacy)")
+
+    def channel_mode(self, channel: int) -> str:
+        """Current enforcement mode for a channel ("legacy" unless set)."""
+        return self._channel_modes.get(channel, "legacy")
 
     # -- bans ----------------------------------------------------------
     def banned(self, channel: int, node_id: str) -> bool:
@@ -76,6 +170,46 @@ class Hub:
                   quorum=list(record.quorum), reason=record.reason,
                   issued_at=record.issued_at)
 
+    # -- strict-channel enforcement (A5.3; spec v0.3 §8.2/§9.3) -----------
+    def _enforce_strict(self, frame) -> None:
+        """Run the full §8.2 check set on one frame published to a strict
+        channel. Raises StrictChannelError on the first failure; advances
+        the §9.3 seq high-water mark ONLY when the frame is accepted.
+
+        Check order is the spec's: version → registered key → signature →
+        seq. (The ban list is checked before this method — unchanged.
+        §8.2 step 4 keeps the ban check "unchanged", not reordered.)
+        """
+        ch, sender = frame.channel, frame.sender
+
+        def reject(reason: str, message: str):
+            self.rejected.append((sender, ch, reason))
+            log_event("hub.publish_rejected", level="WARNING", sender=sender,
+                      channel=ch, seq=frame.seq, reason=reason,
+                      channel_mode="strict")
+            raise StrictChannelError(reason, message)
+
+        # 1. version — only 0x02 signed manifests on strict channels (§9.1)
+        if frame.version != VERSION_V2:
+            reject("unsigned",
+                   f"unsigned (0x01) frame from {sender!r} on strict channel {ch}")
+        # 2. key — the sender must be registered (§8.2 step 2, §9.2)
+        key = self._keys.get((ch, sender))
+        if key is None:
+            reject("unregistered",
+                   f"no registered key for {sender!r} on strict channel {ch}")
+        # 3. signature — Ed25519 over the exact transmitted prefix (§8.2)
+        if not _verify_frame_signature(key, frame):
+            reject("bad_signature",
+                   f"bad signature from {sender!r} on channel {ch} seq {frame.seq}")
+        # 4. seq — monotonic per (channel, sender); stale/replay rejected (§9.3)
+        last = self._last_seq.get((ch, sender))
+        if last is not None and frame.seq <= last:
+            reject("replay",
+                   f"stale seq {frame.seq} (last accepted {last}) from "
+                   f"{sender!r} on channel {ch} — replay/reorder rejected")
+        self._last_seq[(ch, sender)] = frame.seq
+
     # -- transport ------------------------------------------------------
     def publish(self, frame) -> int:
         """Deliver frame to all channel subscribers except the sender.
@@ -85,6 +219,13 @@ class Hub:
         configured, the frame is appended to the channel log first and
         live recipients' cursors are advanced past it (no duplicates on
         rejoin); banned senders are rejected before anything is spooled.
+
+        Strict channels (A5.3): when ``channel_mode(channel) == "strict"``,
+        the frame must additionally pass the full §8.2 check set (0x02
+        version, registered key, valid Ed25519 signature, monotonic seq)
+        — failures raise StrictChannelError and are recorded, again before
+        anything is spooled or delivered. Legacy channels (the default)
+        keep the behavior above unchanged (§10 compat window).
         """
         if self.banned(frame.channel, frame.sender):
             self.rejected.append((frame.sender, frame.channel, "banned"))
@@ -92,6 +233,8 @@ class Hub:
                       channel=frame.channel, seq=frame.seq, reason="banned")
             raise PermissionError(
                 f"node {frame.sender!r} is banned on channel {frame.channel}")
+        if self.channel_mode(frame.channel) == "strict":
+            self._enforce_strict(frame)
         index = None
         if self.spool is not None:
             index = self.spool.append(frame.channel, frame)

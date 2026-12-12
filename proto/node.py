@@ -33,10 +33,10 @@ frame signature base (spec v0.3 §2.2: the exact transmitted prefix, built
 by ``proto.framing.frame_v2_prefix``). ``send(..., signed=True)`` — or a
 channel marked "strict" via ``set_channel_mode`` — emits a v0.2
 signed-manifest frame; the signature covers exactly the bytes that go on
-the wire. Hub-side enforcement of strict channels (signature check,
-replay protection, ``auth``-mode rejection of 0x01 frames) is ROADMAP
-A5.3; until then signing is client-side, and legacy channels keep the
-v0.1 wire untouched.
+the wire. Hub-side enforcement of strict channels ships in ROADMAP
+A5.3 (``proto/hub.py``: strict channels reject unsigned frames,
+unregistered senders, bad signatures, and stale/replayed ``seq`` —
+spec v0.3 §8.2/§9); legacy channels keep the v0.1 wire untouched.
 """
 from __future__ import annotations
 
@@ -109,11 +109,11 @@ class Node:
         prefix — everything before the trailing ``sig_len`` + signature
         block (``proto.framing.frame_v2_prefix`` builds it). Reuses
         ``sign``; the hub verifies against the key registered at join time
-        (enforcement is ROADMAP A5.3).
+        (enforcement ships in ``proto/hub.py``, ROADMAP A5.3).
         """
         return self.sign(bytes(prefix))
 
-    # -- channel modes (client-side send view; hub enforcement is A5.3) ----
+    # -- channel modes (client-side send view; hub side: proto/hub.py, A5.3) --
     def set_channel_mode(self, channel: int, mode: str) -> None:
         """Set the send mode for one channel.
 

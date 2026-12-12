@@ -40,7 +40,8 @@ import json
 import os
 from pathlib import Path
 
-from .framing import Frame, decode_frame, encode_frame
+from .framing import (Frame, VERSION_V2, decode_frame, encode_frame,
+                      encode_frame_v2)
 from .ttlog import log_event
 
 
@@ -67,10 +68,21 @@ class Spool:
         """Append the frame's canonical wire bytes; return the entry index.
 
         The record is the exact wire encoding (hex, one per line), so a
-        drained frame is bit-exact with what was published.
+        drained frame is bit-exact with what was published. Version-aware
+        (ROADMAP A5.3): a 0x02 signed manifest is re-encoded with its
+        version byte AND trailing signature intact, so a drained frame
+        still verifies against the registered key; a 0x01 frame keeps the
+        legacy encoding. (Before A5.3 the spool always re-encoded via
+        ``encode_frame``, silently dropping version+signature — the
+        framing.py contract "re-encoding a v0.2 Frame must preserve both"
+        is now honoured here.)
         """
-        wire = encode_frame(frame.channel, frame.sender, frame.seq,
-                            frame.tokens).hex()
+        if frame.version == VERSION_V2:
+            wire = encode_frame_v2(frame.channel, frame.sender, frame.seq,
+                                   frame.tokens, frame.signature).hex()
+        else:
+            wire = encode_frame(frame.channel, frame.sender, frame.seq,
+                                frame.tokens).hex()
         with open(self._log_path(channel), "a", encoding="ascii") as fh:
             fh.write(wire + "\n")
             fh.flush()

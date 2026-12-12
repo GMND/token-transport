@@ -31,10 +31,11 @@ The 0x02 addition is strictly additive (ROADMAP A5.1): encode_frame emits
 byte-identical v0.1 output as before, and decode_frame dispatches on the
 version byte (0x01 legacy path, 0x02 signed-manifest path, anything else
 FrameError). Signature VERIFICATION is not done here — that is the hub/node
-job (ROADMAP A5.2/A5.3); this layer guarantees the layout, the sig_len pin,
+job (signing: ROADMAP A5.2; hub-side enforcement ships in ``proto/hub.py``,
+ROADMAP A5.3); this layer guarantees the layout, the sig_len pin,
 and that a decoded v0.2 Frame carries (channel, sender, seq, tokens,
-signature) for the verifier. Re-encoding a v0.2 Frame must preserve both
-version and signature (spool integration: A5.3).
+signature) for the verifier. Re-encoding a v0.2 Frame preserves both
+version and signature (spool integration: ``proto/spool.py``, A5.3).
 """
 from __future__ import annotations
 
