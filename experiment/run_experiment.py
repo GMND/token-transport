@@ -10,6 +10,9 @@ Phases:
   3. Transport     — honest agents exchange text over token-ID frames; overhead stats
   4. Rogue         — mallory emits random token ids; peer evaluation flags it;
                      signed complaints from both honest nodes -> quorum ban -> rejection
+  5. Strict        — channel flipped to strict (v0.3 §8.2): signed-manifest
+                     roundtrip, then a real replay re-injection and a 0x01
+                     downgrade smuggle — both REJECTED; honest traffic continues
 """
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from proto import ttlog
 from proto.framing import decode_frame, encode_frame
-from proto.hub import Hub
+from proto.hub import Hub, StrictChannelError
 from proto.moderation import ChannelProfile, Complaint, QuorumBan
 from proto.node import Node, verify_signature
 from proto.registry import Registry, RegistryError
@@ -234,6 +237,62 @@ def main() -> int:
         print()
         print(f"hub stats: delivered={hub.delivered} rejected={len(hub.rejected)} "
               f"channels={hub.channels()}")
+
+        # ------------------------------------------------------------------ 5
+        banner("PHASE 5 — Strict channel: replay + downgrade attacks rejected")
+        ch = fam.channel
+        hub.set_channel_mode(ch, "strict")             # hub side: spec §9.1
+        for n in ("alice", "bob"):
+            nodes[n].set_channel_mode(ch, "strict")    # node side: signs every frame
+        print(f"channel {ch}: hub + alice + bob flipped to strict "
+              f"(v0.2 signed manifests, spec §8.2 check set)")
+
+        # honest signed exchange; capture the delivered frame for the attacks
+        strict_text = "Strict channel live. Signed manifest exchange."
+        size = nodes["alice"].send(strict_text)
+        captured = nodes["bob"].recv(timeout=1.0)
+        exact = captured is not None and nodes["bob"].decode(captured) == strict_text
+        print(f"signed exchange: alice -> bob, {size}B v0.2 manifest on wire, "
+              f"roundtrip {'BIT-EXACT' if exact else 'MISMATCH'}")
+        if not exact:
+            failures.append("strict signed roundtrip")
+
+        if captured is not None:
+            # attack 1 — replay: re-inject the captured frame verbatim. Its
+            # Ed25519 signature is still valid; the §9.3 monotonic seq catches it.
+            try:
+                hub.publish(captured)
+                print("replay attack   : FAIL (replayed frame was accepted!)")
+                failures.append("replay rejection")
+            except StrictChannelError as e:
+                print(f"replay attack   : PASS — rejected (reason={e.reason})")
+                print(f"                    {e}")
+
+            # attack 2 — downgrade: smuggle an unsigned 0x01 frame under a
+            # registered id. §8.2 checks the version byte FIRST -> "unsigned".
+            down_ids = nodes["alice"].tokenizer.encode("Downgrade payload.").ids
+            smuggled = decode_frame(encode_frame(ch, "alice", 9999, down_ids))
+            try:
+                hub.publish(smuggled)
+                print("downgrade attack: FAIL (0x01 frame was accepted!)")
+                failures.append("downgrade rejection")
+            except StrictChannelError as e:
+                print(f"downgrade attack: PASS — rejected (reason={e.reason})")
+                print(f"                    {e}")
+
+        # honest traffic continues on the strict channel (reverse direction)
+        nodes["bob"].send("Channel verified strict. Signed handoff continues.")
+        got = nodes["alice"].recv(timeout=1.0)
+        ok = (got is not None and nodes["alice"].decode(got)
+              == "Channel verified strict. Signed handoff continues.")
+        print(f"strict traffic post-attack: {'PASS' if ok else 'FAIL'}")
+        if not ok:
+            failures.append("strict post-attack traffic")
+
+        reasons = [r for _, _, r in hub.rejected]
+        print()
+        print(f"hub stats: delivered={hub.delivered} rejected={len(hub.rejected)} "
+              f"reasons={reasons}")
 
     return finish(failures)
 

@@ -9,7 +9,7 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (85 tests + a 4-phase demo, results below), but this is a
+> are validated (85 tests + a 5-phase demo, results below), but this is a
 > design-stage project: the hub is in-process only, and `0x01` frames are not
 > yet signed on the wire — v0.3 (per-frame sender authentication +
 > anti-replay) is **adopted at spec level** (`spec/SPEC.md` Part II); the
@@ -47,7 +47,7 @@ Run the test suite:
 python -m pytest test/ -q
 ```
 
-Run the 4-phase demo (registry → onboarding → transport → rogue-node ban):
+Run the 5-phase demo (registry → onboarding → transport → rogue-node ban → strict-channel attacks):
 
 ```bash
 python experiment/run_experiment.py   # exit 0 = all phases green
@@ -82,6 +82,12 @@ python -m tt_mcp --registry registry/registry.json
    rare_fraction 1.00 vs 0.68; mean_logprob −5.18 vs −3.98). Two signed
    complaints → quorum ban 2/2 (Ed25519 signatures verified against
    hub-registered keys) → post-ban publish REJECTED → honest traffic resumes.
+5. **Strict** — the channel flips to strict (v0.3 §8.2): a signed-manifest
+   roundtrip is BIT-EXACT; re-injecting the captured frame (replay) is
+   REJECTED — reason `replay`, caught by the §9.3 monotonic seq — and
+   smuggling an unsigned `0x01` frame from a registered id (downgrade) is
+   REJECTED — reason `unsigned`, the version byte is checked first. Honest
+   strict traffic then resumes.
 
 ## MCP server — token transport for any agent framework
 
@@ -137,7 +143,7 @@ it against a spawned server process with a real MCP client.
 | `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
-| `experiment/run_experiment.py` | the runnable 4-phase demo |
+| `experiment/run_experiment.py` | the runnable 5-phase demo |
 | `test/` | behavior-test suite (framing, registry, node+hub, spool, config, moderation, interop pins, MCP, logging) |
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 

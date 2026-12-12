@@ -146,10 +146,21 @@ class TestRealDemoRun(unittest.TestCase):
         self.assertEqual(applied[0]["target"], "mallory")
         rejected = [r for r in self.records
                     if r["event"] == "hub.publish_rejected"]
-        self.assertEqual(len(rejected), 1)
+        # Phase 4: the banned rogue's post-ban publish. Phase 5 (A5.4): the
+        # strict channel then rejects the replay re-injection and the 0x01
+        # downgrade smuggle; strict rejections carry channel_mode="strict".
+        self.assertEqual(len(rejected), 3)
         self.assertEqual(rejected[0]["level"], "WARNING")
         self.assertEqual(rejected[0]["sender"], "mallory")
         self.assertEqual(rejected[0]["reason"], "banned")
+        self.assertNotIn("channel_mode", rejected[0])
+        self.assertEqual([r["reason"] for r in rejected[1:]],
+                         ["replay", "unsigned"])
+        for r in rejected[1:]:
+            self.assertEqual(r["level"], "WARNING")
+            self.assertEqual(r["channel"], 1001)
+            self.assertEqual(r["channel_mode"], "strict")
+            self.assertEqual(r["sender"], "alice")
 
 
 class TestInProcessSinks(unittest.TestCase):
