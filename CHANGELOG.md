@@ -52,6 +52,17 @@ wire-format change; no package-version bump (release tags stay gated).
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
 - Behavior tests grown to 187 tests + 33 subtests (fuzz suite added).
+- Evaluation tolerance wording now cites the **measured five-run variance
+  band** instead of the assumed "few percent" (study 2026-12-12, dev host
+  at `faa33c1`): throughput and p50/mean within ~3% of the five-run median
+  (p95 ~4%), tails much noisier — p99 swung up to ~15%, single-sample max
+  up to ~22%; frame sizes byte-identical and the durability contract held
+  5/5 across runs. Applied to `bench/RESULTS.md` (reproduce note, Caveats,
+  Reading-honestly) and
+  `papers/token-transport/sections/04-evaluation.tex` (`f06453e`).
+- `bench-full-matrix.yml` reproduction wording made precise: a dispatch
+  runs at the selected branch's HEAD and the results directory records the
+  measured SHA; per-OS local runs remain the any-commit path (`f06453e`).
 
 ### Fixed
 
