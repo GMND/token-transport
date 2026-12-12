@@ -506,7 +506,7 @@ binds `vocab_sha256` per message:
 - The binding is therefore **transitive**: frame signature → registered key →
   join-time file pin → registry entry (`sha256` + `vocab_sha256`) → channel.
   Forging a frame on channel 1001 requires the key registered against the
-  qwen3 pin — the same attestation root named in §6.4's citation.
+  qwen3 pin — the same attestation root named in v0.2.1 §6.4's citation.
 - Edge case — mid-session registry change (a family re-pin): registrations can
   go stale. Mitigation: a registry update requires affected nodes to re-join;
   the hub SHOULD flag registrations whose recorded `vocab_sha256` no longer
