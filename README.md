@@ -9,7 +9,7 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (185 tests + 33 subtests + a 5-phase demo, results below),
+> are validated (187 tests + 33 subtests + a 5-phase demo, results below),
 > including v0.3 wire-level sender authentication + anti-replay: `0x02`
 > per-frame Ed25519 signed manifests, enforced by the hub on **strict**
 > channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
