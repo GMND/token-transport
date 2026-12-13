@@ -178,10 +178,14 @@ Binary frames; multi-byte integers are LEB128 varints (`proto/framing.py`):
 #### 3.2 Decoder rules
 
 `decode_frame` MUST reject: bad magic; truncated input; any version byte other
-than `0x01` (the version byte is the discriminator that makes `0x02` frames
-fail-safe against `0x01` decoders — §8.1). Varints longer than 63 bits are
-rejected. Round-trip is bit-exact: `decode(encode(ids)) == ids` for all token
-ids in the vocabulary range (test-pinned).
+than `0x01` (legacy, this section) or `0x02` (signed manifest, Part II) — the
+version byte is the discriminator that makes `0x02` frames fail-safe against
+`0x01`-only decoders (§8.1). The varint parser caps its shift at 63 bits:
+varints of 11 bytes or more are rejected, bounding parse size; the largest
+accepted value is 2^70 − 1 (10 bytes), far above any registry token id or
+channel (test-pinned by `test/test_framing.py`). Round-trip is bit-exact:
+`decode(encode(ids)) == ids` for all token ids in the vocabulary range
+(test-pinned).
 
 #### 3.3 Measured overhead
 

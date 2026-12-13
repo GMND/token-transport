@@ -25,6 +25,17 @@ class TestVarint(unittest.TestCase):
         with self.assertRaises(FrameError):
             read_varint(io.BytesIO(b"\x80"))  # continuation bit set, EOF
 
+    def test_shift_cap_63_bits(self):
+        # SPEC.md §3.2: the varint parser caps its shift at 63 bits — an
+        # 11-byte varint (shift would exceed 63) is rejected; the largest
+        # accepted encoding is 10 bytes (values up to 2**70 - 1).
+        with self.assertRaises(FrameError):
+            read_varint(io.BytesIO(b"\x80" * 10 + b"\x01"))
+        buf = bytearray()
+        write_varint(buf, 2**70 - 1)
+        self.assertEqual(len(buf), 10)
+        self.assertEqual(read_varint(io.BytesIO(bytes(buf))), 2**70 - 1)
+
 
 class TestFrame(unittest.TestCase):
     def test_roundtrip(self):
