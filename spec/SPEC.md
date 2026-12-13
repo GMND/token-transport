@@ -189,7 +189,7 @@ channel (test-pinned by `test/test_framing.py`). Round-trip is bit-exact:
 
 #### 3.3 Measured overhead
 
-13-token message (experiment phase 3, seed 42): binary frame **49 B** vs JSON
+22-token message (experiment phase 3, seed 42): binary frame **49 B** vs JSON
 `{"tokens": [...]}` **123 B** (**60% smaller**) vs raw UTF-8 text **66 B**.
 
 #### 3.4 Known limitation of `0x01` (by design on `legacy` channels)
@@ -410,7 +410,7 @@ signature would require two-pass parsing or an extra length prefix.
 - Ed25519 **sign ≈ 39 µs**, **verify ≈ 108 µs** per frame.
 - Wire overhead **+65 B/frame**: 13-token frame 26 B → 91 B (+250%);
   100-token frame 113 B → 178 B (+58%). Against the measured JSON token
-  transport (13-token JSON = 123 B), signed binary frames remain smaller
+  transport (22-token JSON = 123 B), signed binary frames remain smaller
   (91 B < 123 B) but the 60% margin shrinks to ~26%.
 - At ~108 µs verify, one hub core sustains ~9k frames/s — ample at prototype
   scale.

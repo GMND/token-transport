@@ -51,7 +51,8 @@ wire-format change; no package-version bump (release tags stay gated).
   (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
-- Behavior tests grown to 187 tests + 33 subtests (fuzz suite added).
+- Behavior tests grown to 188 tests + 33 subtests (fuzz suite added;
+  +1 varint-boundary test from the #59 conformance audit).
 - Evaluation tolerance wording now cites the **measured five-run variance
   band** instead of the assumed "few percent" (study 2026-12-12, dev host
   at `faa33c1`): throughput and p50/mean within ~3% of the five-run median
@@ -66,6 +67,12 @@ wire-format change; no package-version bump (release tags stay gated).
 
 ### Fixed
 
+- Verification-audit conformance fixes (#55 `9412a76`, #59 `2b13601`,
+  #60 `2b4d454`, #61): spec-citation corrections; §3.2 version-byte/varint
+  wording; §6/§7.2 signal range "4–5" → "3–6" scripts (measured 3/6/5);
+  §3.3/§8.3 token-count labels corrected to the measured 22-token phase-3
+  sample (bytes 49/123/66 unchanged — verified by re-measurement); test
+  counts refreshed to 188 + 33 subtests — docs-only, zero behavior change.
 - **Decoder leak caught by the new fuzzer** (`e915248`): mutated senders with
   invalid UTF-8 raised `UnicodeDecodeError` from both decode paths
   (`_decode_v1`/`_decode_v2`) instead of `FrameError`; a new `_read_sender`
