@@ -9,7 +9,7 @@ distribution on signals that separate cleanly in the prototype:
   1. script_diversity — number of distinct writing systems in the decoded
      message. Real agent emissions are linguistically coherent (one
      language, or a consistent mix). Uniform random ids over a 151k
-     multilingual vocabulary produce script salad (measured: 4-5 scripts
+     multilingual vocabulary produce script salad (measured: 3-6 scripts
      per message vs 1 for honest text). PRIMARY signal.
   2. rare_fraction    — share of tokens rare in the channel profile
      (corroborating; rogue ~1.0).

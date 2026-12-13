@@ -326,7 +326,7 @@ compromise, resource-exhaustion DoS, side channels.
 - **G4 — Weaponizable ban votes** (T5): mitigations designed (§6), not
   implemented. Named fix: ban-review mechanics increment.
 - **G5 — Heuristic evaluation signals**: the signals separate the prototype
-  rogue cleanly (4–5 scripts vs 1; rare_fraction ≈ 1.0 vs < 0.9) but a
+  rogue cleanly (3–6 scripts vs 1; rare_fraction ≈ 1.0 vs < 0.9) but a
   determined emitter producing coherent-looking text bypasses them. Named
   fix: model-based perplexity checks + reputation.
 - **G6 — Unsigned registry** (T6): trust = git history + curator diligence.
