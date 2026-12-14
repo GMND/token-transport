@@ -1,9 +1,9 @@
-"""token-transport CLI — the scriptable surface over TransportSession (ROADMAP A4).
+"""ottp CLI — the scriptable surface over TransportSession (ROADMAP A4).
 
 Modes
 -----
-    token-transport [--registry PATH] [repl]      command loop on stdin (default)
-    token-transport [--registry PATH] run CMD ... run command lines from argv
+    ottp [--registry PATH] [repl]      command loop on stdin (default)
+    ottp [--registry PATH] run CMD ... run command lines from argv
 
 The CLI process owns ONE TransportSession — and with it a real Registry and
 a real in-process Hub (prototype scope, spec gap G3) — so join/send/recv/
@@ -104,7 +104,7 @@ class _CLIParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     """Build the argparse parser (raises UsageError instead of exiting)."""
     ap = _CLIParser(
-        prog="token-transport",
+        prog="ottp",
         description=(
             "Scriptable CLI for the token-level transport: a command loop "
             "over one TransportSession (real registry, real in-process hub). "
@@ -136,19 +136,19 @@ def main(argv=None) -> int:
     try:
         args = ap.parse_args(argv)
     except UsageError as e:
-        print(f"token-transport: error: {e}", file=sys.stderr)
+        print(f"ottp: error: {e}", file=sys.stderr)
         return EXIT_USAGE
 
     registry_path = (Path(args.registry) if args.registry
                      else Path.cwd() / "registry" / "registry.json")
     if not registry_path.exists():
-        print(f"token-transport: registry not found: {registry_path} "
+        print(f"ottp: registry not found: {registry_path} "
               f"(pass --registry)", file=sys.stderr)
         return EXIT_REGISTRY
     try:
         session = TransportSession(registry_path)
     except (OSError, ValueError) as e:    # RegistryError is a ValueError
-        print(f"token-transport: registry error: {type(e).__name__}: {e}",
+        print(f"ottp: registry error: {type(e).__name__}: {e}",
               file=sys.stderr)
         return EXIT_REGISTRY
 

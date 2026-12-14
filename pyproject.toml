@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "token-transport"
+name = "ottp"
 version = "0.2.0"
 description = "Token-level transport for open-weight LLM agents: bit-exact token-ID exchange over a hash-pinned tokenizer-family registry"
 readme = "README.md"
@@ -19,8 +19,8 @@ test = ["pytest>=8"]
 mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
-token-transport = "proto.cli:main"
-token-transport-mcp = "tt_mcp.server:main"
+ottp = "proto.cli:main"
+ottp-mcp = "tt_mcp.server:main"
 
 [tool.setuptools]
 packages = ["proto", "tt_mcp"]

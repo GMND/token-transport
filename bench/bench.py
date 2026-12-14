@@ -392,7 +392,7 @@ def print_report(res):
     m = res["machine"]
     line = "=" * 76
     print(line)
-    print(f"token-transport benchmarks -- mode={res['mode']}  {res['timestamp_utc']}")
+    print(f"ottp benchmarks -- mode={res['mode']}  {res['timestamp_utc']}")
     print(f"commit {res['commit']} | {m['platform']} | {m['cpus']} CPUs | "
           f"Python {m['python']} ({m['python_implementation']})")
     print(f"family {res['family']} channel {res['channel']} | "
@@ -443,7 +443,7 @@ def print_report(res):
 def main(argv=None):
     """CLI entry point. Returns the process exit code (0 = green)."""
     ap = argparse.ArgumentParser(
-        description="token-transport primary-statistics benchmarks (ROADMAP S1)")
+        description="ottp primary-statistics benchmarks (ROADMAP S1)")
     ap.add_argument("--smoke", action="store_true",
                     help="reduced iterations + loose bounds (CI job bench-smoke)")
     ap.add_argument("--json", metavar="PATH",

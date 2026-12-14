@@ -1,4 +1,4 @@
-"""MCP server for token-transport (stdio transport).
+"""MCP server for ottp (stdio transport).
 
 Exposes a TransportSession as four MCP tools — join / send / receive / status —
 so any MCP-capable agent framework can drive the token-level transport
@@ -19,7 +19,7 @@ from pathlib import Path
 from . import __version__
 from .session import TransportSession
 
-SERVER_NAME = "token-transport"
+SERVER_NAME = "ottp"
 SERVER_INSTRUCTIONS = (
     "Token-level transport for open-weight LLM agents. Join a channel with a "
     "registry-pinned tokenizer (join), exchange raw token IDs (send/receive — "
@@ -38,7 +38,7 @@ def build_server(session: TransportSession):
     except ModuleNotFoundError as e:  # pragma: no cover
         raise SystemExit(
             "the MCP SDK is required for the server: "
-            "pip install 'token-transport[mcp]'"
+            "pip install 'ottp[mcp]'"
         ) from e
 
     server = MCPServer(
@@ -103,9 +103,9 @@ def build_server(session: TransportSession):
 def main(argv=None) -> None:
     """CLI entry point: build the session (optionally auto-join) and serve stdio."""
     ap = argparse.ArgumentParser(
-        prog="token-transport-mcp",
+        prog="ottp-mcp",
         description=(
-            "MCP server (stdio) for token-transport: bit-exact token-ID "
+            "MCP server (stdio) for ottp: bit-exact token-ID "
             "exchange between agents that share a tokenizer family."
         ),
     )
@@ -114,7 +114,7 @@ def main(argv=None) -> None:
     ap.add_argument("--node-config", default=None,
                     help="node config JSON to auto-join at startup")
     ap.add_argument("--version", action="version",
-                    version=f"token-transport {__version__}")
+                    version=f"ottp {__version__}")
     args = ap.parse_args(argv)
 
     registry_path = (Path(args.registry) if args.registry
@@ -128,7 +128,7 @@ def main(argv=None) -> None:
         result = session.join_from_config(args.node_config)
         if "error" in result:
             ap.error(f"auto-join failed: {result['error']}")
-        print(f"[token-transport-mcp] joined as {result['node_id']!r} "
+        print(f"[ottp-mcp] joined as {result['node_id']!r} "
               f"on channel {result['channel']} ({result['family']})",
               file=sys.stderr)
 

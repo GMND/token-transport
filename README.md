@@ -1,5 +1,5 @@
-<!-- mcp-name: io.github.gmnd/token-transport -->
-# token-transport
+<!-- mcp-name: io.github.gmnd/ottp -->
+# OTTP — Open Token Transport Protocol
 
 **Token-level transport for open-weight LLM agents.** Agents that share a
 tokenizer family exchange **raw token IDs** instead of text — bit-exact (no
@@ -67,7 +67,7 @@ Run the CLI (a scriptable command loop over one session):
 
 ```bash
 python -m proto.cli --registry registry/registry.json
-# or, once installed: token-transport
+# or, once installed: ottp
 # stdin commands: join <config.json> | send <text...> | send --tokens ID...
 #                 recv [count] [timeout] | status | exit  (one JSON object each)
 ```
@@ -77,7 +77,7 @@ Run the MCP server (any MCP client can drive the transport):
 ```bash
 pip install -e ".[mcp]"
 python -m tt_mcp --registry registry/registry.json
-# or, once installed: token-transport-mcp --registry registry/registry.json
+# or, once installed: ottp-mcp --registry registry/registry.json
 ```
 
 ## Demo results (seed 42)
@@ -126,7 +126,7 @@ from mcp.client.session import ClientSession
 
 async def main():
     params = StdioServerParameters(
-        command="token-transport-mcp",
+        command="ottp-mcp",
         args=["--registry", "registry/registry.json"])
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:

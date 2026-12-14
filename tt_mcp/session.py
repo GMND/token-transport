@@ -1,4 +1,4 @@
-"""TransportSession — the stateful core behind the token-transport MCP server.
+"""TransportSession — the stateful core behind the ottp MCP server.
 
 Wraps the proto/ reference implementation into ONE node identity with four
 operations (join / send / receive / status). Deliberately free of any MCP

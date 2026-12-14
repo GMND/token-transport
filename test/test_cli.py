@@ -100,8 +100,8 @@ class TestParserAndClassification:
     def test_pyproject_entry_point(self):
         data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
         scripts = data["project"]["scripts"]
-        assert scripts["token-transport"] == "proto.cli:main"
-        assert scripts["token-transport-mcp"] == "tt_mcp.server:main"
+        assert scripts["ottp"] == "proto.cli:main"
+        assert scripts["ottp-mcp"] == "tt_mcp.server:main"
 
 
 class TestSubprocessAcceptance:

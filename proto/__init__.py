@@ -1,4 +1,4 @@
-"""token-transport prototype — token-ID transport for open-weight agents.
+"""ottp prototype — token-ID transport for open-weight agents.
 
 Implements the minimal experiment proposed in issue #7 (owner, 2026-12-10):
 tokenizer registry with hashes, token-ID transport + channel framing,

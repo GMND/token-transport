@@ -7,7 +7,7 @@ Spawns `python -m tt_mcp` as a subprocess (PYTHONPATH=repo root, so the test
 works with or without `pip install -e .`), then exercises the full MCP
 session: initialize -> tools/list -> status -> join -> send -> receive ->
 status. Skipped automatically when the `mcp` SDK is not installed (it is an
-optional extra: pip install 'token-transport[mcp]').
+optional extra: pip install 'ottp[mcp]').
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ async def _scenario() -> None:
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             info = await session.initialize()
-            assert info.server_info.name == "token-transport"
+            assert info.server_info.name == "ottp"
 
             tools = await session.list_tools()
             names = {t.name for t in tools.tools}

@@ -4,7 +4,7 @@
 (legacy channels) + `0x02` signed manifests — **both implemented** · registry
 `0.2` · reference implementation `proto/` + `tt_mcp/` (MCP server)
 
-This is the single canonical specification for token-transport. It consolidates
+This is the single canonical specification for ottp. It consolidates
 the versioned documents `v0.1.md`–`v0.3.md` (retained as historical records —
 see §14) into one self-contained reference. Where they disagree, this document
 governs. The key words MUST / MUST NOT / SHOULD / MAY are to be interpreted as

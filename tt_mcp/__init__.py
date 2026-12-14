@@ -1,4 +1,4 @@
-"""token-transport MCP server — token-level transport for any MCP client.
+"""ottp MCP server — token-level transport for any MCP client.
 
 Thin MCP wire layer (tt_mcp.server) over a dependency-free session core
 (tt_mcp.session.TransportSession) that wraps the proto/ reference

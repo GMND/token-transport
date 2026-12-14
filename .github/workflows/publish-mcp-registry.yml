@@ -2,8 +2,8 @@
 # (https://registry.modelcontextprotocol.io) with the official mcp-publisher CLI
 # using GitHub OIDC authentication (no human login required).
 #
-# PREREQUISITE (one-time): the `token-transport` package must exist on PyPI with
-# the `mcp-name: io.github.gmnd/token-transport` marker in its README. The repo
+# PREREQUISITE (one-time): the `ottp` package must exist on PyPI with
+# the `mcp-name: io.github.gmnd/ottp` marker in its README. The repo
 # README.md already carries that marker and pyproject.toml sets
 # `readme = "README.md"`, so a PyPI upload of this package includes it. The
 # registry validates package ownership against PyPI before accepting a publish,
