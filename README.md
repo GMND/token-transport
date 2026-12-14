@@ -9,7 +9,7 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (188 tests + 33 subtests + a 5-phase demo, results below),
+> are validated (192 tests + 33 subtests + a 5-phase demo, results below),
 > including v0.3 wire-level sender authentication + anti-replay: `0x02`
 > per-frame Ed25519 signed manifests, enforced by the hub on **strict**
 > channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
@@ -80,7 +80,7 @@ python -m tt_mcp --registry registry/registry.json
 # or, once installed: ottp-mcp --registry registry/registry.json
 ```
 
-## Demo results (seed 42)
+## Demo results (seed 42 — qwen4 family, channel 1002)
 
 1. **Registry** — the pinned tokenizer hash verifies; a 1-bit tamper is
    REJECTED.
@@ -88,8 +88,8 @@ python -m tt_mcp --registry registry/registry.json
 3. **Transport** — honest messages round-trip BIT-EXACT; frame 49 B vs
    JSON-tokens 123 B (60% smaller) vs raw text 66 B.
 4. **Rogue** — a node with a valid tokenizer but random token IDs is flagged
-   by both honest peers in all 3 rounds (script_diversity 3–6 vs 1;
-   rare_fraction 1.00 vs 0.68; mean_logprob −5.18 vs −3.98). Two signed
+   by both honest peers in all 3 rounds (script_diversity 6–7 vs 1;
+   rare_fraction 1.00 vs 0.68; mean_logprob −5.40 vs −4.19). Two signed
    complaints → quorum ban 2/2 (Ed25519 signatures verified against
    hub-registered keys) → post-ban publish REJECTED → honest traffic resumes.
 5. **Strict** — the channel flips to strict (v0.3 §8.2): a signed-manifest

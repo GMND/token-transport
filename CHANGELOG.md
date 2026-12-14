@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to token-transport are documented in this file.
+All notable changes to ottp are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -46,13 +46,32 @@ wire-format change; no package-version bump (release tags stay gated).
 
 ### Changed
 
+- **qwen4 test-scope switch** (issue #53, ARCH-9): the 5-phase demo
+  (`experiment/run_experiment.py`) now runs on the **qwen4 family**
+  (channel 1002) until the owner widens test scope — tokenizer pin,
+  generated node configs and registry calls switched; three hardcoded
+  channel-1001 literals became `fam.channel` (complaint/ban enforcement
+  is per `(channel, node)`, so the literals would break the rogue-ban
+  phases on qwen4). New behavior tests (`test/test_experiment_qwen4.py`)
+  pin the experiment surface to qwen4 and roundtrip real bytes on the
+  channel; `test/test_ttlog.py` demo-run assertions track channel 1002.
+  README demo numbers re-measured on qwen4 (frame/JSON/raw sizes
+  unchanged at 49/123/66 B — identical varint widths; rogue-detection
+  stats updated). Registry NOT pruned (all 5 families stay pinned);
+  spec + `config/node.example.json` example surface untouched (ARCH-9
+  carve-out); `bench/` untouched (published qwen3 measurement baseline +
+  issue-42 variance bands). Also: CHANGELOG header line
+  "All notable changes to token-transport" → "ottp" — a live-text
+  straggler from the #52 rename inventory (misclassified there as a
+  historical entry; corrected here, issue #53).
 - Evaluation section (`papers/token-transport/sections/04-evaluation.tex`,
   `87846b6`): Phase S numbers quoted verbatim from the two committed sources
   (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
-- Behavior tests grown to 188 tests + 33 subtests (fuzz suite added;
-  +1 varint-boundary test from the #59 conformance audit).
+- Behavior tests grown to 192 tests + 33 subtests (fuzz suite added;
+  +1 varint-boundary test from the #59 conformance audit; +4 qwen4
+  behavior tests from the #53 ARCH-9 test-scope switch).
 - Evaluation tolerance wording now cites the **measured five-run variance
   band** instead of the assumed "few percent" (study 2026-12-12, dev host
   at `faa33c1`): throughput and p50/mean within ~3% of the five-run median

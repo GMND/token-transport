@@ -5,7 +5,7 @@ Run from the project root:
     python experiment/run_experiment.py
 
 Phases:
-  1. Registry      — verify the pinned Qwen3 tokenizer hash; reject a tampered file
+  1. Registry      — verify the pinned Qwen4 tokenizer hash; reject a tampered file
   2. Onboarding    — three nodes join with one config file each (alice, bob, mallory)
   3. Transport     — honest agents exchange text over token-ID frames; overhead stats
   4. Rogue         — mallory emits random token ids; peer evaluation flags it;
@@ -34,7 +34,7 @@ from proto.node import Node, verify_signature
 from proto.registry import Registry, RegistryError
 
 REGISTRY_PATH = ROOT / "registry" / "registry.json"
-TOKENIZER_PATH = ROOT / "registry" / "tokenizers" / "qwen3-tokenizer.json"
+TOKENIZER_PATH = ROOT / "registry" / "tokenizers" / "qwen4-tokenizer.json"
 
 HONEST_MESSAGES = [
     ("alice", "bob",
@@ -56,10 +56,10 @@ def banner(title):
 
 
 def write_node_config(tmpdir: Path, node_id: str) -> Path:
-    """Write a qwen3 node config JSON for ``node_id``; return its path."""
+    """Write a qwen4 node config JSON for ``node_id``; return its path."""
     cfg = {
         "node_id": node_id,
-        "family": "qwen3",
+        "family": "qwen4",
         "tokenizer": str(TOKENIZER_PATH),
     }
     path = tmpdir / f"{node_id}.json"
@@ -82,13 +82,13 @@ def main() -> int:
 
     # ------------------------------------------------------------------ 1
     banner("PHASE 1 — Registry: hash-pinned tokenizer families")
-    fam = registry.family("qwen3")
+    fam = registry.family("qwen4")
     actual = Registry.sha256_file(TOKENIZER_PATH)
     print(f"family      : {fam.name} (channel {fam.channel}, license {fam.license})")
     print(f"vocab size  : {fam.vocab_size}")
     print(f"pinned sha256: {fam.sha256}")
     print(f"file  sha256: {actual}")
-    ok = registry.verify_tokenizer("qwen3", TOKENIZER_PATH)
+    ok = registry.verify_tokenizer("qwen4", TOKENIZER_PATH)
     print(f"verification : {'PASS' if ok.sha256 == actual else 'FAIL'}")
     if ok.sha256 != actual:
         failures.append("registry verification")
@@ -99,7 +99,7 @@ def main() -> int:
         data[len(data) // 2] ^= 0x01  # flip one bit in the middle
         tampered.write_bytes(bytes(data))
         try:
-            registry.verify_tokenizer("qwen3", tampered)
+            registry.verify_tokenizer("qwen4", tampered)
             print("tamper demo : FAIL (tampered file accepted!)")
             failures.append("tamper rejection")
         except RegistryError as e:
@@ -139,7 +139,7 @@ def main() -> int:
 
         sample_text = HONEST_MESSAGES[0][2]
         ids = nodes["alice"].tokenizer.encode(sample_text).ids
-        wire = len(encode_frame(1001, "alice", 1, ids))
+        wire = len(encode_frame(fam.channel, "alice", 1, ids))
         as_json = len(json.dumps({"tokens": ids}).encode())
         as_text = len(sample_text.encode())
         print(f"overhead   : frame {wire}B vs JSON-tokens {as_json}B "
@@ -191,7 +191,7 @@ def main() -> int:
         for evaluator in ("alice", "bob"):
             s = last_scores[(evaluator, ROGUE_ROUNDS - 1)]
             complaint = Complaint(
-                channel=1001, target="mallory",
+                channel=fam.channel, target="mallory",
                 reason="out-of-distribution token emission (random ids)",
                 evidence={"rare_fraction": round(s["rare_fraction"], 3),
                           "mean_logprob": round(s["mean_logprob"], 3),
@@ -209,7 +209,7 @@ def main() -> int:
 
         # verify the ban record signatures against hub-registered keys
         sigs_ok = all(
-            verify_signature(hub.public_key(1001, c.complainant),
+            verify_signature(hub.public_key(fam.channel, c.complainant),
                              c.canonical(), c.signature)
             for c in qb.complaints)
         print(f"  all ban signatures verify against registered keys: {sigs_ok}")

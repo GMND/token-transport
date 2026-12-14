@@ -115,7 +115,8 @@ class TestRealDemoRun(unittest.TestCase):
         self.assertTrue(sends)
         for r in sends:
             self.assertIn(r["node_id"], ("alice", "bob", "mallory"))
-            self.assertEqual(r["channel"], 1001)
+            # qwen4 = channel 1002 (ARCH-9 test-scope switch, issue #53)
+            self.assertEqual(r["channel"], 1002)
             self.assertGreaterEqual(r["seq"], 1)
             self.assertGreater(r["n_tokens"], 0)
             self.assertGreater(r["frame_bytes"], 0)
@@ -158,7 +159,7 @@ class TestRealDemoRun(unittest.TestCase):
                          ["replay", "unsigned"])
         for r in rejected[1:]:
             self.assertEqual(r["level"], "WARNING")
-            self.assertEqual(r["channel"], 1001)
+            self.assertEqual(r["channel"], 1002)
             self.assertEqual(r["channel_mode"], "strict")
             self.assertEqual(r["sender"], "alice")
 
