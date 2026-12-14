@@ -245,6 +245,18 @@ The interface is deliberately tiny so the transport can be swapped without
 touching node code. Production would be a Fidonet-style relay network
 (nodelist + uplinks + store-and-forward); today this is gap G3 (§7.3).
 
+**Implementation status (2026-12-14): localhost hub PROCESS implemented**
+(issue #68, ROADMAP B3-(a); OC-1). `proto/transport.py` additionally runs
+this hub as an **independent process** (`python -m proto.transport`) and
+CLI clients attach with `ottp --hub HOST:PORT` — JSONL over loopback TCP,
+frames carried as canonical wire hex (**wire bytes unchanged**; v0.1/v0.2
+encodings and signatures byte-identical end-to-end), strict-channel
+enforcement (§8.2/§9.3) and the §9.4 attestation record execute hub-side,
+and the spool is reused as-is. This is pre-alpha **local test
+infrastructure**: a loopback single-host hub is not a relay network, G3
+(§7.3) stays OPEN, and the §9.2 network-transport requirements are
+untouched.
+
 ### 6. Moderation (peer evaluation + quorum bans)
 
 Receiving nodes score incoming frames against a per-channel unigram profile

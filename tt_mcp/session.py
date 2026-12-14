@@ -9,8 +9,12 @@ Result contract (uniform across all four operations):
   * success -> a tool-specific dict (never contains an "error" key)
   * failure -> {"error": "<message>"} (expected failures never raise)
 
-The session owns the in-process Hub (prototype scope, spec gap G3): the MCP
-server process IS the hub host, and the joined node is one of its subscribers.
+The session owns the hub: by default an in-process Hub (prototype scope,
+spec gap G3 — the MCP server process IS the hub host), or — via the
+``hub_addr`` option (issue #68, ROADMAP B3-(a)) — an INDEPENDENT localhost
+hub process reached over the loopback JSONL transport (``proto.transport``),
+the shape the CLI's ``--hub`` flag drives. Either way the joined node is
+one of its subscribers and the code paths are the same.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from tokenizers import Tokenizer
 from proto.hub import Hub
 from proto.node import Node, NodeError
 from proto.registry import Registry, RegistryError
+from proto.transport import HubClient, TransportError, parse_hub_addr
 
 
 class TransportSession:
@@ -31,11 +36,22 @@ class TransportSession:
 
     MAX_DRAIN = 100  # cap for receive(count=...)
 
-    def __init__(self, registry_path):
-        """Load the registry, create the in-process hub, join no node yet."""
+    def __init__(self, registry_path, hub_addr=None):
+        """Load the registry, attach the hub, join no node yet.
+
+        ``hub_addr`` ("HOST:PORT") attaches the session to an INDEPENDENT
+        localhost hub process over the loopback JSONL transport (issue
+        #68, ROADMAP B3-(a)); ``None`` (the default) keeps the in-process
+        hub (prototype scope, spec gap G3) — the MCP server's shape.
+        """
         self.registry_path = Path(registry_path)
         self.registry = Registry(self.registry_path)
-        self.hub = Hub()
+        self.hub_addr = hub_addr
+        if hub_addr is not None:
+            host, port = parse_hub_addr(hub_addr)
+            self.hub = HubClient.connect(host, port)
+        else:
+            self.hub = Hub()
         self.node: Node | None = None
         self.joined_at: float | None = None
         self.sent = 0
@@ -63,6 +79,8 @@ class TransportSession:
                              self.hub, fam.channel)
         except PermissionError as e:  # banned on this channel
             return {"error": str(e)}
+        except TransportError as e:   # hub-process connection failed
+            return {"error": f"{type(e).__name__}: {e}"}
         self.joined_at = time.time()
         self.sent = 0
         self.received = 0
@@ -85,7 +103,8 @@ class TransportSession:
         try:
             cfg = json.loads(config_path.read_text(encoding="utf-8"))
             node = Node.join(config_path, self.registry, self.hub)
-        except (RegistryError, PermissionError, ValueError, KeyError, OSError) as e:
+        except (RegistryError, PermissionError, ValueError, KeyError,
+                OSError, TransportError) as e:
             return {"error": f"{type(e).__name__}: {e}"}
         self.node = node
         self.joined_at = time.time()
@@ -122,7 +141,7 @@ class TransportSession:
                     return {"error": "token_ids must be a list of ints"}
                 size = self.node.send_raw(token_ids)
                 mode = {"mode": "token_ids", "n_tokens": len(token_ids)}
-        except (NodeError, PermissionError, ValueError) as e:
+        except (NodeError, PermissionError, ValueError, TransportError) as e:
             return {"error": f"{type(e).__name__}: {e}"}
         self.sent += 1
         return {
@@ -180,6 +199,21 @@ class TransportSession:
             if fam.vocab_sha256:
                 entry["vocab_sha256"] = fam.vocab_sha256
             fams[name] = entry
+        try:
+            channels = {str(ch): subs
+                        for ch, subs in self.hub.channels().items()}
+            channels_error = None
+        except TransportError as e:
+            # a hub-process session whose hub died: report, don't crash
+            channels = {}
+            channels_error = f"TransportError: {e}"
+        hub_view = {
+            "channels": channels,
+            "delivered": self.hub.delivered,
+            "rejected": [list(r) for r in self.hub.rejected],
+        }
+        if channels_error is not None:
+            hub_view["channels_error"] = channels_error
         st = {
             "joined": self.node is not None,
             "registry": {
@@ -187,11 +221,7 @@ class TransportSession:
                 "registry_version": self.registry.version,
                 "families": fams,
             },
-            "hub": {
-                "channels": {str(ch): subs for ch, subs in self.hub.channels().items()},
-                "delivered": self.hub.delivered,
-                "rejected": [list(r) for r in self.hub.rejected],
-            },
+            "hub": hub_view,
         }
         if self.node is not None:
             st["node"] = {

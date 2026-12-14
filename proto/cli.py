@@ -2,12 +2,18 @@
 
 Modes
 -----
-    ottp [--registry PATH] [repl]      command loop on stdin (default)
-    ottp [--registry PATH] run CMD ... run command lines from argv
+    ottp [--registry PATH] [--hub HOST:PORT] [repl]
+                             command loop on stdin (default)
+    ottp [--registry PATH] [--hub HOST:PORT] run CMD ...
+                             run command lines from argv
 
 The CLI process owns ONE TransportSession — and with it a real Registry and
-a real in-process Hub (prototype scope, spec gap G3) — so join/send/recv/
-status drive the real transport stack, not a stub.
+a real Hub — so join/send/recv/status drive the real transport stack, not a
+stub. The hub is in-process by default (prototype scope, spec gap G3);
+``--hub HOST:PORT`` attaches the session to an INDEPENDENT localhost hub
+process instead (issue #68, ROADMAP B3-(a) test infrastructure — frame
+bytes, security and spool unchanged; run one with
+``python -m proto.transport --port PORT [--spool-dir DIR]``).
 
 Command language (one command per stdin line / argv entry, shlex syntax;
 blank lines and `#` comments are skipped silently; pass paths with forward
@@ -35,7 +41,8 @@ Exit-code map (ROADMAP A4)
     0  ok        every executed command produced ok=true
     1  usage     bad CLI invocation, unknown/malformed command, bad config file
     2  registry  registry missing/unreadable, unknown family, pin mismatch
-    3  protocol  session-state violations (send before join), bans, frame errors
+    3  protocol  session-state violations (send before join), bans, frame
+                 errors, hub-process connection failures (``--hub``)
     4  timeout   recv got no frame within its timeout
 
 The process exit code is the FIRST non-zero classification in execution
@@ -50,6 +57,7 @@ import shlex
 import sys
 from pathlib import Path
 
+from proto.transport import TransportError, parse_hub_addr
 from tt_mcp.session import TransportSession
 
 EXIT_OK, EXIT_USAGE, EXIT_REGISTRY, EXIT_PROTOCOL, EXIT_TIMEOUT = 0, 1, 2, 3, 4
@@ -107,7 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ottp",
         description=(
             "Scriptable CLI for the token-level transport: a command loop "
-            "over one TransportSession (real registry, real in-process hub). "
+            "over one TransportSession (real registry, real hub — "
+            "in-process, or a localhost hub process via --hub HOST:PORT). "
             "Commands: join <config.json> | send <text...> | "
             "send --tokens ID... | recv [count] [timeout] | status | exit. "
             "One JSON object per command on stdout."
@@ -119,6 +128,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--registry", default=None, metavar="PATH",
                     help="registry.json to use (default: ./registry/registry.json)")
+    ap.add_argument("--hub", default=None, metavar="HOST:PORT",
+                    help="attach to a localhost hub process at HOST:PORT "
+                         "instead of the in-process hub (issue #68, B3-(a) "
+                         "test infrastructure); run one with "
+                         "'python -m proto.transport'")
     sub = ap.add_subparsers(dest="mode")
     sub.add_parser("repl", help="command loop on stdin (default mode)")
     run = sub.add_parser("run", help="run COMMAND lines from argv, then exit")
@@ -145,8 +159,17 @@ def main(argv=None) -> int:
         print(f"ottp: registry not found: {registry_path} "
               f"(pass --registry)", file=sys.stderr)
         return EXIT_REGISTRY
+    if args.hub is not None:
+        try:
+            parse_hub_addr(args.hub)
+        except ValueError as e:
+            print(f"ottp: error: {e}", file=sys.stderr)
+            return EXIT_USAGE
     try:
-        session = TransportSession(registry_path)
+        session = TransportSession(registry_path, hub_addr=args.hub)
+    except TransportError as e:
+        print(f"ottp: hub connection error: {e}", file=sys.stderr)
+        return EXIT_PROTOCOL
     except (OSError, ValueError) as e:    # RegistryError is a ValueError
         print(f"ottp: registry error: {type(e).__name__}: {e}",
               file=sys.stderr)

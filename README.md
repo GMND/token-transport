@@ -9,13 +9,15 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (197 tests + 33 subtests + a 5-phase demo, results below),
+> are validated (206 tests + 33 subtests + a 5-phase demo, results below),
 > including v0.3 wire-level sender authentication + anti-replay: `0x02`
 > per-frame Ed25519 signed manifests, enforced by the hub on **strict**
 > channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
 > 2026-12-12). `0x01` frames remain unsigned on `legacy` channels **by
-> design** — the §10 backward-compat window. Still design-stage: the hub is
-> in-process only (no relay network yet). An **MCP server** ships today: any
+> design** — the §10 backward-compat window. Still design-stage: the hub
+> runs in-process or as a **localhost-only process** (local test
+> infrastructure, `proto/transport.py`) — no relay network yet. An **MCP
+> server** ships today: any
 > agent framework can drive the transport (below). Feedback and issues are
 > welcome.
 
@@ -70,6 +72,17 @@ python -m proto.cli --registry registry/registry.json
 # or, once installed: ottp
 # stdin commands: join <config.json> | send <text...> | send --tokens ID...
 #                 recv [count] [timeout] | status | exit  (one JSON object each)
+```
+
+Run with an **independent localhost hub process** (local test
+infrastructure — issue #68; frame bytes, security and spool unchanged):
+
+```bash
+# terminal 1 — the hub as its own process (--port 0 = OS-assigned):
+python -m proto.transport --port 8765 --spool-dir .tt-spool
+# terminal 2 — CLI clients attach to it instead of an in-process hub:
+python -m proto.cli --hub 127.0.0.1:8765 run "join config/node.example.json" "send hello over the hub process" status
+# or, once installed: ottp --hub 127.0.0.1:8765 run ... (same commands)
 ```
 
 Run the MCP server (any MCP client can drive the transport):
@@ -151,13 +164,13 @@ it against a spawned server process with a real MCP client.
 | `spec/SPEC.md` | **the canonical specification** (start here) |
 | `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted + implemented) |
 | `CHANGELOG.md` | release history (protocol + package versions) |
-| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, structured JSONL logging |
+| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
 | `experiment/run_experiment.py` | the runnable 5-phase demo |
 | `bench/bench.py` | primary-statistics benchmarks: throughput, send→recv latency, frame size vs JSON/UTF-8 baselines, restart resilience (`--smoke` for CI; results table in `bench/RESULTS.md`) |
 | `bench/ci-results/` | full-run benchmark JSON committed from CI-matrix dispatches (`bench-full-matrix.yml`; `<date>-<sha>/` dirs — per-OS provenance behind the RESULTS.md tables) |
-| `test/` | behavior-test suite (framing, registry, node+hub, spool, config, moderation, interop pins, MCP, logging) |
+| `test/` | behavior-test suite (framing, registry, node+hub, spool, config, moderation, interop pins, MCP, transport, logging) |
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 
 ## Registry (tokenizer families)
@@ -193,7 +206,9 @@ versioned records below, which stay in the repo as the audit trail:
 
 ## Honest caveats
 
-- In-process hub only — no relay network yet.
+- Hub runs in-process or as a localhost-only process (local test
+  infrastructure, `proto/transport.py`) — no relay network yet; gap G3
+  stays open.
 - On `legacy` channels frames are unsigned (`0x01`) by design (§10 compat
   window); strict channels enforce `0x02` signed manifests.
 - Unigram-profile moderation is a prototype signal; production needs

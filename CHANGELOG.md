@@ -58,6 +58,26 @@ wire-format change; no package-version bump (release tags stay gated).
   notes flipped (SPEC.md §9.4 PARTIAL → IMPLEMENTED); the MCP `status` tool
   now reads the fingerprint from `Family` instead of the raw registry
   document.
+- **Localhost hub-process transport** (issue #68, ROADMAP B3-(a); OC-1
+  local test infrastructure): the hub now also runs as an **independent
+  process** — `proto/transport.py` (`python -m proto.transport --host
+  --port [--spool-dir]`, prints one ready line `hub listening on
+  HOST:PORT`) — and CLI clients attach with `ottp --hub HOST:PORT`. The
+  carrier is JSONL over loopback TCP with frames as canonical wire hex:
+  **frame bytes are UNCHANGED** (v0.1/v0.2 encodings and signatures
+  byte-identical end-to-end), signing stays client-side, and every policy
+  decision (routing, ban list, strict-channel §8.2, §9.3 seq, §9.4
+  attestation record) executes hub-side in the unmodified `Hub`. The
+  spool is reused as-is — offline delivery and drain across a full hub
+  process restart are behavior-tested. `TransportSession` gained an
+  optional `hub_addr` (the in-process hub stays the default; the MCP
+  server is unchanged) and the CLI exit-code map classifies hub
+  connection failures as 3 (protocol). 9 behavior tests
+  (`test/test_transport.py` — acceptance: two REAL CLI processes exchange
+  tokens through an independent hub process; qwen4 test scope per
+  ARCH-9). Localhost-only pre-alpha test infrastructure — explicitly NOT
+  "proven in real operation" evidence; G3 (network transport) stays open
+  (SPEC.md §5 implementation-status note).
 
 ### Changed
 
@@ -84,10 +104,11 @@ wire-format change; no package-version bump (release tags stay gated).
   (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
-- Behavior tests grown to 197 tests + 33 subtests (fuzz suite added;
+- Behavior tests grown to 206 tests + 33 subtests (fuzz suite added;
   +1 varint-boundary test from the #59 conformance audit; +4 qwen4
   behavior tests from the #53 ARCH-9 test-scope switch; +5 §9.4
-  attestation tests from #39).
+  attestation tests from #39; +9 localhost-hub transport tests from
+  #68).
 - Evaluation tolerance wording now cites the **measured five-run variance
   band** instead of the assumed "few percent" (study 2026-12-12, dev host
   at `faa33c1`): throughput and p50/mean within ~3% of the five-run median

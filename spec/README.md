@@ -17,4 +17,6 @@ rationale/citations/measurements):
 Status snapshot: **implemented today** = wire `0x01` + wire `0x02` signed
 manifests on strict channels + registry `0.2` + peer-evaluated quorum bans +
 MCP access layer (`tt_mcp/`) + the §9.4 join-time attestation record
-(per-registration `vocab_sha256`, #39 — 2026-12-14).
+(per-registration `vocab_sha256`, #39 — 2026-12-14) + the standalone
+localhost hub-process transport (`proto/transport.py` + `ottp --hub`, #68
+— 2026-12-14; local test infrastructure — G3 stays open).
