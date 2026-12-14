@@ -13,7 +13,7 @@ in RFC 2119.
 | Part | Sections | Content | Status |
 |------|----------|---------|--------|
 | I | §1–§7 | registry, `0x01` wire format, onboarding, hub, moderation, security posture | **NORMATIVE — implemented** by `proto/`, test-pinned |
-| II | §8–§11 | v0.3: per-frame signed manifests (`0x02`), strict channel modes, anti-replay | **ADOPTED 2026-12-11 · IMPLEMENTED 2026-12-12** (increment #17): framing `proto/framing.py`, node signing `proto/node.py`, hub enforcement `proto/hub.py`, demo phase 5; pinned by `test/test_v03_security.py`. Scoped exception: the §9.4 attestation *record* (`vocab_sha256` per registration) is pending (#39) |
+| II | §8–§11 | v0.3: per-frame signed manifests (`0x02`), strict channel modes, anti-replay | **ADOPTED 2026-12-11 · IMPLEMENTED 2026-12-12** (increment #17): framing `proto/framing.py`, node signing `proto/node.py`, hub enforcement `proto/hub.py`, demo phase 5; pinned by `test/test_v03_security.py`. The §9.4 attestation *record* (`vocab_sha256` per registration) is implemented 2026-12-14 (#39) |
 | III | §12–§14 | versioning/adoption, out of scope, provenance | informational |
 
 ## Part I — Normative core (implemented)
@@ -354,10 +354,11 @@ gates you invented yourself"). Consequences of adoption:
   modes) and `proto/hub.py` (enforcement).
 - BOTH wire versions ship: `0x01` on `legacy` channels (byte-identical to
   pre-v0.3 behavior — the §10 compat window) and `0x02` on strict channels.
-- One scoped exception: §9.4's attestation *record* (storing `vocab_sha256`
-  per registration) is NOT yet implemented — the hub records the registered
-  public key but not the vocab fingerprint (tracked as #39; the registry file
-  carries `vocab_sha256` since v0.2 and the §9.5 binding stays transitive).
+- The §9.4 attestation *record* (storing `vocab_sha256` per registration)
+  is implemented (2026-12-14, #39): `Hub.join` takes an optional
+  `vocab_sha256` and records `(channel, node_id) → (public_key_hex,
+  vocab_sha256)` — `Family.vocab_sha256` exposes the registry fingerprint
+  (carried since v0.2) and `Node.join` passes it through.
 - No registry change: `registry_version` stays `0.2`.
 
 v0.3 is deliberately narrow: it closes exactly G1/G2 (T3/T4) and touches
@@ -487,14 +488,20 @@ making the chain explicit and auditable:
 
 No registry schema change: `vocab_sha256` is already on every entry (§2.2).
 
-**Implementation status (2026-12-12): PARTIAL.** Shipped: the hub records
-`(channel, node_id) → public_key_hex` at join — the enforcement key the §8.2
-check set verifies against — and join-time file-pin verification is unchanged
-(§4). NOT shipped: storing `vocab_sha256` per registration (the audit
-record) — `proto/registry.py`'s `Family` does not expose the fingerprint to
-the hub yet, though the registry file carries it (since v0.2). Tracked as
-#39; until it lands the §9.5 attestation chain is *derivable*
-(`channel → registry entry`) but not *recorded* at join time.
+**Implementation status (2026-12-14): IMPLEMENTED** (issue #39). The hub
+records `(channel, node_id) → (public_key_hex, vocab_sha256)` at every
+registration: `Hub.join`'s optional `vocab_sha256` param (a 3-arg join —
+the pre-§9.4 call shape — records `None`), the `Hub.attestation(channel,
+node_id)` accessor, and re-registration replacing the record (§9.2).
+`proto/registry.py`'s `Family` exposes `vocab_sha256` (the registry file
+has carried it since v0.2, §2.2) and `Node.join` passes the family's
+fingerprint through — so the chain pinned file (sha256) → registry entry
+(vocab_sha256, channel) → join-time key registration → per-frame signature
+is explicit and auditable from hub state alone; the §9.5 binding is
+*recorded* at join time, no longer merely *derivable*. Pinned by
+`test/test_v03_security.py::TestJoinTimeAttestation` (real qwen4 registry
+joins over real wire) + `test/test_registry.py` loader exposure. Join-time
+file-pin verification is unchanged (§4); no registry schema change (§2.2).
 
 #### 9.5 What the manifest binds — transitive vocab binding
 
@@ -514,8 +521,9 @@ binds `vocab_sha256` per message:
 - Edge case — mid-session registry change (a family re-pin): registrations can
   go stale. Mitigation: a registry update requires affected nodes to re-join;
   the hub SHOULD flag registrations whose recorded `vocab_sha256` no longer
-  matches the current registry entry (pending — depends on the §9.4 record,
-  #39).
+  matches the current registry entry (not implemented — future
+  network-transport scope, gap G3; the §9.4 record it would flag against
+  shipped 2026-12-14, #39).
 
 ### 10. Migration and backward-compat window
 

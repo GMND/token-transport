@@ -22,7 +22,10 @@ Join procedure:
   1. verify the presented tokenizer file against the registry hash
   2. generate an Ed25519 identity keypair (prototype: in-memory;
      production: key custody is the operator's problem)
-  3. register with the hub on the family channel
+  3. register with the hub on the family channel — the registration is
+     the spec v0.3 §9.4 attestation record ``(channel, node_id) →
+     (public_key_hex, vocab_sha256)``; ``Node.join`` passes the
+     family's registry fingerprint through (issue #39)
 
 A node can send either text (tokenized with its family tokenizer) or
 raw token ids (the transport primitive — and the rogue's weapon).
@@ -85,8 +88,14 @@ class Node:
     frame as a v0.2 manifest automatically.
     """
 
-    def __init__(self, node_id, family, tokenizer, identity, hub, channel, seq=0):
-        """Create a node and join its hub inbox immediately (prefer ``Node.join``)."""
+    def __init__(self, node_id, family, tokenizer, identity, hub, channel,
+                 seq=0, vocab_sha256=""):
+        """Create a node and join its hub inbox immediately (prefer ``Node.join``).
+
+        ``vocab_sha256`` (the family's registry fingerprint) is passed
+        through to the hub's §9.4 attestation record; empty means a
+        fingerprint-free registration.
+        """
         self.node_id = node_id
         self.family = family
         self.tokenizer = tokenizer
@@ -96,7 +105,8 @@ class Node:
         self.channel = channel
         self._seq = seq
         self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client view)
-        self.inbox = hub.join(node_id, channel, self.public_key_hex)
+        self.inbox = hub.join(node_id, channel, self.public_key_hex,
+                              vocab_sha256 or None)
 
     # -- onboarding -----------------------------------------------------
     @classmethod
@@ -105,8 +115,10 @@ class Node:
 
         Loads/validates the config (A2), verifies the presented tokenizer
         against the registry hash, generates a fresh Ed25519 identity, and
-        registers with the hub on the family channel. Raises ConfigError on
-        a bad config and RegistryError on an unknown family or hash mismatch.
+        registers with the hub on the family channel — the registration
+        records the family's ``vocab_sha256`` in the hub's §9.4 attestation
+        record (issue #39). Raises ConfigError on a bad config and
+        RegistryError on an unknown family or hash mismatch.
         """
         cfg = load_node_config(config_path)
 
@@ -116,9 +128,10 @@ class Node:
         # 2. identity
         identity = Ed25519PrivateKey.generate()
 
-        # 3. tokenizer + hub registration
+        # 3. tokenizer + hub registration (§9.4: fam.vocab_sha256 rides along)
         tokenizer = Tokenizer.from_file(str(cfg.tokenizer_path))
-        return cls(cfg.node_id, fam.name, tokenizer, identity, hub, fam.channel)
+        return cls(cfg.node_id, fam.name, tokenizer, identity, hub,
+                   fam.channel, vocab_sha256=fam.vocab_sha256)
 
     # -- signing ----------------------------------------------------------
     def sign(self, message: bytes) -> str:

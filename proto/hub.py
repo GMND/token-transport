@@ -37,6 +37,14 @@ delivered — same ordering contract as ban rejections. Re-registration
 (``join``) replaces the key and resets the seq state for that
 (channel, node_id): a new key is a new session (§9.2). Legacy channels
 route every version unverified (mixed-fleet degradation, §9.1/§10).
+
+Join-time attestation record (spec v0.3 §9.4, issue #39): ``join`` takes
+an optional ``vocab_sha256`` and records ``(channel, node_id) →
+(public_key_hex, vocab_sha256)`` — the auditable attestation root that
+makes the frame-trust chain explicit: pinned file (sha256) → registry
+entry (vocab_sha256, channel) → join-time key registration → per-frame
+signature. Query it with ``attestation(channel, node_id)``; a 3-arg join
+records ``None``; re-registration replaces the record (§9.2).
 """
 from __future__ import annotations
 
@@ -122,6 +130,9 @@ class Hub:
         """Create a hub; pass ``spool_dir`` to enable the file-backed spool (A1)."""
         self._subs = {}        # channel -> {node_id: Queue}
         self._keys = {}        # (channel, node_id) -> public key hex
+        # §9.4 attestation record (issue #39): (channel, node_id) ->
+        # (public_key_hex, vocab_sha256|None); None vocab = 3-arg join.
+        self._attest = {}
         self._bans = {}        # (channel, node_id) -> BanRecord
         self._channel_modes = {}  # channel -> "strict"|"legacy" (A5.3; default legacy)
         self._last_seq = {}       # (channel, node_id) -> highest accepted seq (§9.3)
@@ -131,20 +142,29 @@ class Hub:
         self.spool = Spool(spool_dir) if spool_dir is not None else None
 
     # -- membership ---------------------------------------------------
-    def join(self, node_id: str, channel: int, public_key_hex: str) -> queue.Queue:
+    def join(self, node_id: str, channel: int, public_key_hex: str,
+             vocab_sha256: str | None = None) -> queue.Queue:
         """Register node_id on channel and return its delivery inbox.
 
         Banned nodes are rejected (PermissionError). The public key is
         registered/replaced and the strict-mode seq state reset for this
-        (channel, node_id) — §9.2: a new key is a new session. With a
-        spool configured, everything spooled for this node since its
-        cursor drains FIFO into the inbox now (ROADMAP A1).
+        (channel, node_id) — §9.2: a new key is a new session. The
+        optional ``vocab_sha256`` extends the registration to the §9.4
+        attestation record ``(channel, node_id) → (public_key_hex,
+        vocab_sha256)`` (``None`` for 3-arg joins; a re-registration
+        replaces the record). With a spool configured, everything spooled
+        for this node since its cursor drains FIFO into the inbox now
+        (ROADMAP A1).
         """
         if self.banned(channel, node_id):
             raise PermissionError(f"node {node_id!r} is banned on channel {channel}")
         q = queue.Queue()
         self._subs.setdefault(channel, {})[node_id] = q
         self._keys[(channel, node_id)] = public_key_hex
+        # §9.4 attestation record (issue #39): the audit root linking the
+        # registry pin to the per-frame signature. One current record per
+        # (channel, node_id) — re-registration (§9.2) replaces it.
+        self._attest[(channel, node_id)] = (public_key_hex, vocab_sha256)
         # §9.2: a successful (re-)registration replaces the key and resets
         # the seq state for that (channel, node_id) — a new key is a new
         # session, so a restarted node (fresh keypair, seq back at 1) is
@@ -160,6 +180,17 @@ class Hub:
     def public_key(self, channel: int, node_id: str):
         """Return the hex public key registered for (channel, node_id), or None."""
         return self._keys.get((channel, node_id))
+
+    def attestation(self, channel: int, node_id: str):
+        """Return the §9.4 attestation record for (channel, node_id).
+
+        ``(public_key_hex, vocab_sha256)``, or None if that pair never
+        joined. The audit root (spec v0.3 §9.4): pinned file (sha256) →
+        registry entry (vocab_sha256, channel) → this record → per-frame
+        signature (the §8.2 check set verifies against the key recorded
+        here). ``vocab_sha256`` is None for 3-arg (pre-§9.4) joins.
+        """
+        return self._attest.get((channel, node_id))
 
     # -- channel modes (A5.3; spec v0.3 §9.1/§10) ------------------------
     def set_channel_mode(self, channel: int, mode: str) -> None:

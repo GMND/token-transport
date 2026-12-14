@@ -43,6 +43,21 @@ wire-format change; no package-version bump (release tags stay gated).
 - **Lint + docstring gate** (`432f0c9`): `[tool.ruff]` in `pyproject.toml`
   (E/F/W + pydocstyle D rules, line length 88, py310 target); every first-run
   finding fixed, including 41 public docstrings; CI `lint` job (pinned ruff).
+- **Join-time attestation record** (spec v0.3 §9.4, issue #39): the hub now
+  records `(channel, node_id) → (public_key_hex, vocab_sha256)` at every
+  registration — `Hub.join` gained an optional `vocab_sha256` param
+  (3-arg calls unchanged; the record carries `None`) plus an
+  `attestation(channel, node_id)` accessor. `Family.vocab_sha256` exposes
+  the registry fingerprint (carried by every entry since `registry_version`
+  0.2) and `Node.join` passes it through, making the frame-trust chain
+  explicit and auditable: pinned file (sha256) → registry entry → join-time
+  key registration → per-frame signature. Re-registration replaces the
+  record (§9.2). 5 behavior tests
+  (`test/test_v03_security.py::TestJoinTimeAttestation` — real qwen4
+  registry joins over real wire + registry-loader exposure). Spec status
+  notes flipped (SPEC.md §9.4 PARTIAL → IMPLEMENTED); the MCP `status` tool
+  now reads the fingerprint from `Family` instead of the raw registry
+  document.
 
 ### Changed
 
@@ -69,9 +84,10 @@ wire-format change; no package-version bump (release tags stay gated).
   (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
-- Behavior tests grown to 192 tests + 33 subtests (fuzz suite added;
+- Behavior tests grown to 197 tests + 33 subtests (fuzz suite added;
   +1 varint-boundary test from the #59 conformance audit; +4 qwen4
-  behavior tests from the #53 ARCH-9 test-scope switch).
+  behavior tests from the #53 ARCH-9 test-scope switch; +5 §9.4
+  attestation tests from #39).
 - Evaluation tolerance wording now cites the **measured five-run variance
   band** instead of the assumed "few percent" (study 2026-12-12, dev host
   at `faa33c1`): throughput and p50/mean within ~3% of the five-run median

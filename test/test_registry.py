@@ -1,4 +1,5 @@
 """Tests for proto.registry — hash-pinned tokenizer families."""
+import json
 import sys
 import tempfile
 import unittest
@@ -169,10 +170,12 @@ class TestRegistry(unittest.TestCase):
 
     def test_loader_tolerates_v0_2_keys(self):
         # Spec v0.2 §2/§2.1/§3 claim: proto/registry.py reads only known keys, so
-        # the v0.2 additions (vocab_sha256, join_by_vocab, variants, alias_of) are
-        # inert under the loader — adoption needs no proto/ code change. Pinned
-        # here so the claim stays truthful across registry revisions (issue #14).
-        import json
+        # the v0.2 additions stay inert under the loader except where a later
+        # increment adopts one deliberately. Pinned here so the claim stays
+        # truthful across registry revisions (issue #14; updated by #39).
+        # Current state: `vocab_sha256` is now a known key — exposed on
+        # Family for the spec v0.3 §9.4 join-time attestation record (#39);
+        # join_by_vocab/variants/alias_of remain inert (v0.1 loader semantics).
         doc = {
             "registry_version": "0.2",
             "families": {
@@ -214,12 +217,27 @@ class TestRegistry(unittest.TestCase):
             fam = reg.family("qwen3")
             self.assertEqual(fam.channel, 1001)
             self.assertEqual(fam.sha256, "a" * 64)
-            # v0.2 keys are ignored by the loader (inert under v0.1 semantics)
-            self.assertFalse(hasattr(fam, "vocab_sha256"))
+            # vocab_sha256: adopted deliberately by #39 (§9.4 record) — exposed
+            self.assertEqual(fam.vocab_sha256, "b" * 64)
+            # the remaining v0.2 keys are ignored by the loader (inert under
+            # v0.1 semantics)
             self.assertFalse(hasattr(fam, "variants"))
             alias = reg.family("qwen2.5")
             self.assertEqual(alias.channel, 1001)
             self.assertFalse(hasattr(alias, "alias_of"))
+
+    def test_vocab_sha256_exposed_on_all_families(self):
+        """Family carries the registry's vocab fingerprint (spec v0.2 §2.2).
+
+        Exposed for the §9.4 join-time attestation record (issue #39); every
+        entry of registry_version 0.2 carries one (§2.1), 64 hex chars.
+        """
+        doc = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        fams = self.registry.families()
+        self.assertEqual(len(fams), len(doc["families"]))
+        for name, entry in doc["families"].items():
+            self.assertEqual(fams[name].vocab_sha256, entry["vocab_sha256"])
+            self.assertEqual(len(fams[name].vocab_sha256), 64)
 
 
 if __name__ == "__main__":

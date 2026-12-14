@@ -35,9 +35,6 @@ class TransportSession:
         """Load the registry, create the in-process hub, join no node yet."""
         self.registry_path = Path(registry_path)
         self.registry = Registry(self.registry_path)
-        # raw registry document (Family dataclass omits vocab_sha256; status
-        # surfaces it — v0.2 fingerprint, see spec v0.2 §2)
-        self._doc = json.loads(self.registry_path.read_text(encoding="utf-8"))
         self.hub = Hub()
         self.node: Node | None = None
         self.joined_at: float | None = None
@@ -171,7 +168,6 @@ class TransportSession:
     def status(self) -> dict:
         """Return the full session state: node identity, registry, hub counters."""
         fams = {}
-        raw_fams = self._doc.get("families", {})
         for name, fam in self.registry.families().items():
             entry = {
                 "channel": fam.channel,
@@ -179,9 +175,10 @@ class TransportSession:
                 "vocab_size": fam.vocab_size,
                 "sha256": fam.sha256,
             }
-            vs = raw_fams.get(name, {}).get("vocab_sha256")
-            if vs:
-                entry["vocab_sha256"] = vs
+            # v0.2 fingerprint (spec v0.2 §2), exposed on Family since #39
+            # and recorded in the hub's §9.4 attestation at join time
+            if fam.vocab_sha256:
+                entry["vocab_sha256"] = fam.vocab_sha256
             fams[name] = entry
         st = {
             "joined": self.node is not None,

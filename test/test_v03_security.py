@@ -3,17 +3,23 @@
 Spec pointers: §8.2 (verification order: version → registered key →
 signature → seq), §9.1 (legacy vs auth channel modes), §9.2 (re-
 registration replaces the key and resets the seq state), §9.3
-(monotonic seq; replay/reorder rejected; gaps tolerated), §10 (legacy
-compat window). ROADMAP acceptance: replay rejected, tampered signature
-rejected, unsigned frame rejected in strict mode and accepted in legacy
-mode — all over real encoded frames (real Ed25519 keys; real wire bytes
-through encode_frame_v2/encode_frame → decode_frame → hub.publish).
+(monotonic seq; replay/reorder rejected; gaps tolerated), §9.4
+(join-time attestation record: the hub stores
+``(channel, node_id) → (public_key_hex, vocab_sha256)`` — issue #39),
+§10 (legacy compat window). ROADMAP acceptance: replay rejected, tampered
+signature rejected, unsigned frame rejected in strict mode and accepted
+in legacy mode — all over real encoded frames (real Ed25519 keys; real
+wire bytes through encode_frame_v2/encode_frame → decode_frame →
+hub.publish).
 
 The lightweight fixtures register keys through the existing
 ``Hub.join(node_id, channel, public_key_hex)`` API — enforcement never
 touches tokenizers, so no registry load is needed there.
 TestStrictEndToEndNodes re-runs the acceptance set over two real
-registry-joined Nodes on a strict channel.
+registry-joined Nodes on a strict channel. TestJoinTimeAttestation pins
+the §9.4 record (issue #39): recorded at join + queryable, the
+pin → registry → join → signature chain auditable over real wire, the
+3-arg legacy join unchanged, and re-registration replacing the record.
 """
 import json
 import sys
@@ -34,6 +40,7 @@ from proto.registry import Registry
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "registry" / "registry.json"
 TOKENIZER = ROOT / "registry" / "tokenizers" / "qwen3-tokenizer.json"
+QWEN4_TOKENIZER = ROOT / "registry" / "tokenizers" / "qwen4-tokenizer.json"
 
 CH = 1001  # qwen3 family channel (the lightweight fixtures never load it)
 
@@ -411,6 +418,104 @@ class TestStrictEndToEndNodes(unittest.TestCase):
             self.hub.publish(rogue)
         self.assertEqual(ctx.exception.reason, "unsigned")
         self.assertTrue(self.bob.inbox.empty())
+
+
+class TestJoinTimeAttestation(unittest.TestCase):
+    """Spec v0.3 §9.4 — the join-time attestation record (issue #39).
+
+    The hub records ``(channel, node_id) → (public_key_hex,
+    vocab_sha256)`` at every registration, so the frame-trust chain is
+    explicit and auditable from hub state alone: pinned file (sha256) →
+    registry entry (vocab_sha256, channel) → join-time key registration →
+    per-frame signature. Real-node tests join through ``Node.join`` on
+    the qwen4 family (ARCH-9 test scope); hub-level tests use the
+    lightweight key API with synthetic fingerprints.
+    """
+
+    def setUp(self):
+        self.registry = Registry(REGISTRY)
+        self.hub = Hub()
+        self._td = tempfile.TemporaryDirectory()
+        self.td = Path(self._td.name)
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _make_qwen4_node(self, node_id):
+        cfg = {"node_id": node_id, "family": "qwen4",
+               "tokenizer": str(QWEN4_TOKENIZER)}
+        path = Path(self.td) / f"{node_id}.json"
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return Node.join(path, self.registry, self.hub)
+
+    def test_recorded_at_join_and_queryable(self):
+        """§9.4: a registry join stores the family fingerprint in the record."""
+        node = self._make_qwen4_node("alice")
+        fam = self.registry.family("qwen4")
+        record = self.hub.attestation(fam.channel, "alice")
+        self.assertEqual(record, (node.public_key_hex, fam.vocab_sha256))
+        # the record's fingerprint IS the registry entry's (§2.2)
+        self.assertEqual(len(record[1]), 64)
+        # unjoined pairs have no record
+        self.assertIsNone(self.hub.attestation(fam.channel, "ghost"))
+
+    def test_chain_pinned_file_to_signature_auditable(self):
+        """The §9.4 chain is explicit end-to-end over real wire bytes.
+
+        pinned file (sha256) → registry entry (vocab_sha256, channel) →
+        join-time record → per-frame signature: every link checked from
+        hub state + the received frame.
+        """
+        alice = self._make_qwen4_node("alice")
+        bob = self._make_qwen4_node("bob")
+        for n in (alice, bob):
+            n.set_channel_mode(n.channel, "strict")
+        self.hub.set_channel_mode(alice.channel, "strict")
+        alice.send("attestation chain probe")
+        frame = bob.recv(timeout=2.0)
+        self.assertIsNotNone(frame)
+        # 1. pinned file — the registry pin is the hash of the presented file
+        fam = self.registry.family("qwen4")
+        self.assertEqual(fam.sha256, Registry.sha256_file(QWEN4_TOKENIZER))
+        # 2. registry entry — the channel fixes the shard/vocab
+        self.assertEqual(fam.channel, frame.channel)
+        # 3. join-time registration — the sender's attestation record
+        record = self.hub.attestation(frame.channel, frame.sender)
+        self.assertEqual(record[0],
+                         self.hub.public_key(frame.channel, frame.sender))
+        self.assertEqual(record[1], fam.vocab_sha256)
+        # 4. per-frame signature — verifies against the ATTESTED key
+        prefix = frame_v2_prefix(frame.channel, frame.sender, frame.seq,
+                                 frame.tokens)
+        self.assertTrue(verify_signature(record[0], prefix,
+                                         frame.signature.hex()))
+
+    def test_legacy_three_arg_join_unchanged(self):
+        """3-arg joins (pre-§9.4 callers) keep exact behavior; vocab is None."""
+        key = make_key()
+        self.hub.join("listener", CH, pub_hex(make_key()))
+        self.hub.join("legacy-node", CH, pub_hex(key))
+        self.assertEqual(self.hub.public_key(CH, "legacy-node"), pub_hex(key))
+        self.assertEqual(self.hub.attestation(CH, "legacy-node"),
+                         (pub_hex(key), None))
+        self.hub.set_channel_mode(CH, "strict")
+        # enforcement still runs over the 3-arg registration: a valid signed
+        # frame passes, an unsigned 0x01 frame is rejected
+        self.assertEqual(
+            self.hub.publish(
+                on_wire(signed_wire(key, CH, "legacy-node", 1, [7]))), 1)
+        with self.assertRaises(StrictChannelError) as ctx:
+            self.hub.publish(on_wire(encode_frame(CH, "legacy-node", 2, [8])))
+        self.assertEqual(ctx.exception.reason, "unsigned")
+
+    def test_rejoin_replaces_attestation_record(self):
+        """§9.2: re-registration replaces the record (new key = new session)."""
+        key1, key2 = make_key(), make_key()
+        self.hub.join("alice", CH, pub_hex(key1), "b" * 64)
+        self.hub.join("alice", CH, pub_hex(key2), "c" * 64)
+        record = self.hub.attestation(CH, "alice")
+        self.assertEqual(record, (pub_hex(key2), "c" * 64))
+        self.assertEqual(self.hub.public_key(CH, "alice"), pub_hex(key2))
 
 
 if __name__ == "__main__":

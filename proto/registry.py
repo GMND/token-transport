@@ -29,7 +29,11 @@ class Family:
 
     ``sha256`` is the hash of the official tokenizer file a node must
     present at join time (spec v0.1 §2); ``tokenizer_path`` is resolved
-    relative to the registry file's directory.
+    relative to the registry file's directory. ``vocab_sha256`` is the
+    canonical vocab fingerprint of the pinned file (spec v0.2 §2.2 — on
+    every registry entry since ``registry_version`` 0.2); exposed for the
+    spec v0.3 §9.4 join-time attestation record (issue #39). It never
+    replaces ``sha256`` at join time (§2.2 semantics).
     """
 
     name: str
@@ -38,6 +42,7 @@ class Family:
     sha256: str
     vocab_size: int
     tokenizer_path: str
+    vocab_sha256: str = ""
     source: str = ""
     retrieved: str = ""
 
@@ -69,6 +74,7 @@ class Registry:
                 sha256=entry["sha256"].lower(),
                 vocab_size=int(entry["vocab_size"]),
                 tokenizer_path=str(base / entry["tokenizer_file"]),
+                vocab_sha256=str(entry.get("vocab_sha256", "")).lower(),
                 source=entry.get("source", ""),
                 retrieved=entry.get("retrieved", ""),
             )
