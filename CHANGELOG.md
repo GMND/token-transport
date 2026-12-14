@@ -129,6 +129,13 @@ wire-format change; no package-version bump (release tags stay gated).
   §3.3/§8.3 token-count labels corrected to the measured 22-token phase-3
   sample (bytes 49/123/66 unchanged — verified by re-measurement); test
   counts refreshed to 188 + 33 subtests — docs-only, zero behavior change.
+- **D7 docstring↔spec-citation audit fixes** (#67): the `Family.vocab_sha256`
+  docstring (`proto/registry.py`) and `test/test_registry.py` cited
+  "spec v0.2 §2.2" — `spec/v0.2.md` has no §2.2 (the fingerprint section is
+  §2; the consolidated counterpart is SPEC.md §2.2) → corrected to
+  `spec v0.2 §2`; the adjacent bare `(§2.1)` claim qualified to
+  `(SPEC.md §2.1)` (schema table: `vocab_sha256` MUST since 0.2) —
+  docs/comments only, zero behavior change.
 - **Decoder leak caught by the new fuzzer** (`e915248`): mutated senders with
   invalid UTF-8 raised `UnicodeDecodeError` from both decode paths
   (`_decode_v1`/`_decode_v2`) instead of `FrameError`; a new `_read_sender`

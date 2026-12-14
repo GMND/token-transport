@@ -30,10 +30,10 @@ class Family:
     ``sha256`` is the hash of the official tokenizer file a node must
     present at join time (spec v0.1 §2); ``tokenizer_path`` is resolved
     relative to the registry file's directory. ``vocab_sha256`` is the
-    canonical vocab fingerprint of the pinned file (spec v0.2 §2.2 — on
+    canonical vocab fingerprint of the pinned file (spec v0.2 §2 — on
     every registry entry since ``registry_version`` 0.2); exposed for the
     spec v0.3 §9.4 join-time attestation record (issue #39). It never
-    replaces ``sha256`` at join time (§2.2 semantics).
+    replaces ``sha256`` at join time (§2 semantics).
     """
 
     name: str

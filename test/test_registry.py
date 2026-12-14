@@ -227,10 +227,10 @@ class TestRegistry(unittest.TestCase):
             self.assertFalse(hasattr(alias, "alias_of"))
 
     def test_vocab_sha256_exposed_on_all_families(self):
-        """Family carries the registry's vocab fingerprint (spec v0.2 §2.2).
+        """Family carries the registry's vocab fingerprint (spec v0.2 §2).
 
         Exposed for the §9.4 join-time attestation record (issue #39); every
-        entry of registry_version 0.2 carries one (§2.1), 64 hex chars.
+        entry of registry_version 0.2 carries one (SPEC.md §2.1), 64 hex chars.
         """
         doc = json.loads(REGISTRY.read_text(encoding="utf-8"))
         fams = self.registry.families()
