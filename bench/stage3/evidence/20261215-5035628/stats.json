@@ -1,0 +1,1020 @@
+{
+ "census": {
+  "records": 206,
+  "by_event": {
+   "hub.conn_close": 7,
+   "hub.conn_open": 10,
+   "hub.publish": 21,
+   "hub.publish_rejected": 4,
+   "hub.server_started": 2,
+   "node.recv": 89,
+   "node.recv_timeout": 2,
+   "node.send": 21,
+   "spool.append": 21,
+   "spool.drain": 3,
+   "stage3.phase": 5,
+   "transport.connect": 9,
+   "transport.joined": 6,
+   "transport.reader_end": 6
+  },
+  "by_level": {
+   "INFO": 202,
+   "WARNING": 4
+  },
+  "time_span": {
+   "first": "2026-12-15T09:03:32.506000+00:00",
+   "last": "2026-12-15T09:03:40.208000+00:00",
+   "seconds": 7.702
+  },
+  "malformed_lines": 0,
+  "foreign_json_lines": 0,
+  "bad_ts": 0
+ },
+ "sessions": {
+  "joins": 6,
+  "hub_generations": 2,
+  "connections": {
+   "opened": 10,
+   "closed": 7,
+   "spans_paired": 7,
+   "span_seconds": {
+    "count": 7,
+    "min": 0.001,
+    "p50": 1.261,
+    "mean": 1.727714,
+    "p90": 6.095,
+    "p95": 6.095,
+    "max": 6.095
+   },
+   "unpaired": 3
+  },
+  "nodes": {
+   "df-alice": {
+    "first_ts": "2026-12-15T09:03:34.347000+00:00",
+    "last_ts": "2026-12-15T09:03:38.595000+00:00",
+    "span_seconds": 4.248,
+    "sends": 6,
+    "recvs": 11,
+    "timeouts": 1
+   },
+   "df-bob": {
+    "first_ts": "2026-12-15T09:03:34.423000+00:00",
+    "last_ts": "2026-12-15T09:03:38.596000+00:00",
+    "span_seconds": 4.173,
+    "sends": 4,
+    "recvs": 13,
+    "timeouts": 0
+   },
+   "df-cara": {
+    "first_ts": "2026-12-15T09:03:34.959000+00:00",
+    "last_ts": "2026-12-15T09:03:38.596000+00:00",
+    "span_seconds": 3.637,
+    "sends": 3,
+    "recvs": 14,
+    "timeouts": 0
+   },
+   "df-erin": {
+    "first_ts": "2026-12-15T09:03:40.112000+00:00",
+    "last_ts": "2026-12-15T09:03:40.190000+00:00",
+    "span_seconds": 0.078,
+    "sends": 2,
+    "recvs": 19,
+    "timeouts": 0
+   },
+   "df-frank": {
+    "first_ts": "2026-12-15T09:03:40.114000+00:00",
+    "last_ts": "2026-12-15T09:03:40.190000+00:00",
+    "span_seconds": 0.076,
+    "sends": 2,
+    "recvs": 19,
+    "timeouts": 0
+   },
+   "df-mcp": {
+    "first_ts": "2026-12-15T09:03:38.005000+00:00",
+    "last_ts": "2026-12-15T09:03:38.404000+00:00",
+    "span_seconds": 0.399,
+    "sends": 4,
+    "recvs": 13,
+    "timeouts": 1
+   }
+  }
+ },
+ "messages": {
+  "node_send": {
+   "count": 21,
+   "by_node": {
+    "df-alice": {
+     "count": 6,
+     "n_tokens": 60,
+     "frame_bytes": 600
+    },
+    "df-bob": {
+     "count": 4,
+     "n_tokens": 44,
+     "frame_bytes": 400
+    },
+    "df-cara": {
+     "count": 3,
+     "n_tokens": 33,
+     "frame_bytes": 303
+    },
+    "df-erin": {
+     "count": 2,
+     "n_tokens": 20,
+     "frame_bytes": 200
+    },
+    "df-frank": {
+     "count": 2,
+     "n_tokens": 18,
+     "frame_bytes": 200
+    },
+    "df-mcp": {
+     "count": 4,
+     "n_tokens": 64,
+     "frame_bytes": 436
+    }
+   },
+   "by_channel": {
+    "1002": 21
+   },
+   "by_mode": {
+    "text": 21
+   },
+   "signed": 21,
+   "n_tokens_total": 239,
+   "frame_bytes_total": 2139,
+   "frame_bytes_mean": 101.9
+  },
+  "hub_publish": {
+   "count": 21,
+   "deliveries_total": 42,
+   "deliveries_mean": 2.0,
+   "spooled": 21
+  },
+  "node_recv": {
+   "count": 89,
+   "by_node": {
+    "df-alice": 11,
+    "df-bob": 13,
+    "df-cara": 14,
+    "df-erin": 19,
+    "df-frank": 19,
+    "df-mcp": 13
+   },
+   "n_tokens_total": 1043
+  }
+ },
+ "delivery_latency": {
+  "paired": 89,
+  "unmatched_sends": 0,
+  "redeliveries": 0,
+  "negative_excluded": 0,
+  "seconds": {
+   "count": 89,
+   "min": 0.0,
+   "p50": 2.045,
+   "mean": 2.351416,
+   "p90": 5.707,
+   "p95": 5.736,
+   "max": 5.767
+  },
+  "note": "pairing key (channel, sender, seq, receiver); earliest match = live delivery; same-host wall clocks; repeat matches counted as redeliveries (spool recovery)"
+ },
+ "rejections": {
+  "transport.reader_end": 6,
+  "node.recv_timeout": 2,
+  "publish_rejected_total": 4,
+  "by_reason": {
+   "bad_signature": 1,
+   "replay": 1,
+   "unregistered": 1,
+   "unsigned": 1
+  },
+  "by_sender": {
+   "df-alice": 2,
+   "df-rogue": 1,
+   "df-rogue2": 1
+  }
+ },
+ "spool": {
+  "appends": 21,
+  "by_channel": {
+   "1002": 21
+  },
+  "depth_high_water": {
+   "1002": 21
+  },
+  "bytes_total": 4278,
+  "drains": 3,
+  "drain_frames": 47,
+  "drain_by_node": {
+   "df-erin": 1,
+   "df-frank": 1,
+   "df-mcp": 1
+  }
+ },
+ "latency_pairs": [
+  {
+   "latency_s": 0.0,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-alice",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:35.034000+00:00"
+  },
+  {
+   "latency_s": 0.0,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-alice",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.084000+00:00"
+  },
+  {
+   "latency_s": 0.0,
+   "channel": 1002,
+   "sender": "df-erin",
+   "receiver": "df-frank",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:40.159000+00:00"
+  },
+  {
+   "latency_s": 0.0,
+   "channel": 1002,
+   "sender": "df-frank",
+   "receiver": "df-erin",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:40.190000+00:00"
+  },
+  {
+   "latency_s": 0.001,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 6,
+   "send_ts": "2026-12-15T09:03:34.422000+00:00"
+  },
+  {
+   "latency_s": 0.001,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-cara",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:35.034000+00:00"
+  },
+  {
+   "latency_s": 0.001,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-bob",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.084000+00:00"
+  },
+  {
+   "latency_s": 0.015,
+   "channel": 1002,
+   "sender": "df-erin",
+   "receiver": "df-frank",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:40.144000+00:00"
+  },
+  {
+   "latency_s": 0.015,
+   "channel": 1002,
+   "sender": "df-frank",
+   "receiver": "df-erin",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:40.175000+00:00"
+  },
+  {
+   "latency_s": 0.016,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 5,
+   "send_ts": "2026-12-15T09:03:34.407000+00:00"
+  },
+  {
+   "latency_s": 0.016,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-alice",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.068000+00:00"
+  },
+  {
+   "latency_s": 0.017,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-alice",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.017000+00:00"
+  },
+  {
+   "latency_s": 0.017,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-bob",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.068000+00:00"
+  },
+  {
+   "latency_s": 0.018,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-cara",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.017000+00:00"
+  },
+  {
+   "latency_s": 0.031,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:34.392000+00:00"
+  },
+  {
+   "latency_s": 0.032,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-alice",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:35.052000+00:00"
+  },
+  {
+   "latency_s": 0.033,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-alice",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.001000+00:00"
+  },
+  {
+   "latency_s": 0.033,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-bob",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:35.052000+00:00"
+  },
+  {
+   "latency_s": 0.034,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-cara",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.001000+00:00"
+  },
+  {
+   "latency_s": 0.045,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:34.378000+00:00"
+  },
+  {
+   "latency_s": 0.049,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-alice",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.985000+00:00"
+  },
+  {
+   "latency_s": 0.05,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-cara",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.985000+00:00"
+  },
+  {
+   "latency_s": 0.061,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:34.362000+00:00"
+  },
+  {
+   "latency_s": 0.076,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-bob",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.347000+00:00"
+  },
+  {
+   "latency_s": 0.505,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-alice",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:38.090000+00:00"
+  },
+  {
+   "latency_s": 0.506,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-bob",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:38.090000+00:00"
+  },
+  {
+   "latency_s": 0.506,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-cara",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:38.090000+00:00"
+  },
+  {
+   "latency_s": 0.527,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-alice",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:38.068000+00:00"
+  },
+  {
+   "latency_s": 0.528,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-bob",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:38.068000+00:00"
+  },
+  {
+   "latency_s": 0.528,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-cara",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:38.068000+00:00"
+  },
+  {
+   "latency_s": 0.537,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 6,
+   "send_ts": "2026-12-15T09:03:34.422000+00:00"
+  },
+  {
+   "latency_s": 0.546,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-alice",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:38.049000+00:00"
+  },
+  {
+   "latency_s": 0.547,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-bob",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:38.049000+00:00"
+  },
+  {
+   "latency_s": 0.547,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-cara",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:38.049000+00:00"
+  },
+  {
+   "latency_s": 0.552,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 5,
+   "send_ts": "2026-12-15T09:03:34.407000+00:00"
+  },
+  {
+   "latency_s": 0.567,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:34.392000+00:00"
+  },
+  {
+   "latency_s": 0.567,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-alice",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:38.028000+00:00"
+  },
+  {
+   "latency_s": 0.568,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-bob",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:38.028000+00:00"
+  },
+  {
+   "latency_s": 0.568,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-cara",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:38.028000+00:00"
+  },
+  {
+   "latency_s": 0.581,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:34.378000+00:00"
+  },
+  {
+   "latency_s": 0.597,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:34.362000+00:00"
+  },
+  {
+   "latency_s": 0.612,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-cara",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.347000+00:00"
+  },
+  {
+   "latency_s": 2.023,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-erin",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:38.090000+00:00"
+  },
+  {
+   "latency_s": 2.025,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-frank",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:38.090000+00:00"
+  },
+  {
+   "latency_s": 2.045,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-erin",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:38.068000+00:00"
+  },
+  {
+   "latency_s": 2.047,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-frank",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:38.068000+00:00"
+  },
+  {
+   "latency_s": 2.064,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-erin",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:38.049000+00:00"
+  },
+  {
+   "latency_s": 2.066,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-frank",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:38.049000+00:00"
+  },
+  {
+   "latency_s": 2.085,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-erin",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:38.028000+00:00"
+  },
+  {
+   "latency_s": 2.087,
+   "channel": 1002,
+   "sender": "df-mcp",
+   "receiver": "df-frank",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:38.028000+00:00"
+  },
+  {
+   "latency_s": 2.922,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-mcp",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.084000+00:00"
+  },
+  {
+   "latency_s": 2.938,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-mcp",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.068000+00:00"
+  },
+  {
+   "latency_s": 2.954,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-mcp",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:35.052000+00:00"
+  },
+  {
+   "latency_s": 2.972,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-mcp",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:35.034000+00:00"
+  },
+  {
+   "latency_s": 2.989,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-mcp",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.017000+00:00"
+  },
+  {
+   "latency_s": 3.005,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-mcp",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.001000+00:00"
+  },
+  {
+   "latency_s": 3.021,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-mcp",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.985000+00:00"
+  },
+  {
+   "latency_s": 3.584,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 6,
+   "send_ts": "2026-12-15T09:03:34.422000+00:00"
+  },
+  {
+   "latency_s": 3.599,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 5,
+   "send_ts": "2026-12-15T09:03:34.407000+00:00"
+  },
+  {
+   "latency_s": 3.614,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:34.392000+00:00"
+  },
+  {
+   "latency_s": 3.628,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:34.378000+00:00"
+  },
+  {
+   "latency_s": 3.644,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:34.362000+00:00"
+  },
+  {
+   "latency_s": 3.658,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-mcp",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.347000+00:00"
+  },
+  {
+   "latency_s": 5.029,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-erin",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.084000+00:00"
+  },
+  {
+   "latency_s": 5.031,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-frank",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.084000+00:00"
+  },
+  {
+   "latency_s": 5.045,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-erin",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.068000+00:00"
+  },
+  {
+   "latency_s": 5.047,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-frank",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.068000+00:00"
+  },
+  {
+   "latency_s": 5.061,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-erin",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:35.052000+00:00"
+  },
+  {
+   "latency_s": 5.063,
+   "channel": 1002,
+   "sender": "df-cara",
+   "receiver": "df-frank",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:35.052000+00:00"
+  },
+  {
+   "latency_s": 5.079,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-erin",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:35.034000+00:00"
+  },
+  {
+   "latency_s": 5.081,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-frank",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:35.034000+00:00"
+  },
+  {
+   "latency_s": 5.096,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-erin",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.017000+00:00"
+  },
+  {
+   "latency_s": 5.098,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-frank",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:35.017000+00:00"
+  },
+  {
+   "latency_s": 5.112,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-erin",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.001000+00:00"
+  },
+  {
+   "latency_s": 5.114,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-frank",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:35.001000+00:00"
+  },
+  {
+   "latency_s": 5.128,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-erin",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.985000+00:00"
+  },
+  {
+   "latency_s": 5.13,
+   "channel": 1002,
+   "sender": "df-bob",
+   "receiver": "df-frank",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.985000+00:00"
+  },
+  {
+   "latency_s": 5.691,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 6,
+   "send_ts": "2026-12-15T09:03:34.422000+00:00"
+  },
+  {
+   "latency_s": 5.693,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 6,
+   "send_ts": "2026-12-15T09:03:34.422000+00:00"
+  },
+  {
+   "latency_s": 5.705,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 5,
+   "send_ts": "2026-12-15T09:03:34.407000+00:00"
+  },
+  {
+   "latency_s": 5.707,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 5,
+   "send_ts": "2026-12-15T09:03:34.407000+00:00"
+  },
+  {
+   "latency_s": 5.72,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:34.392000+00:00"
+  },
+  {
+   "latency_s": 5.722,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 4,
+   "send_ts": "2026-12-15T09:03:34.392000+00:00"
+  },
+  {
+   "latency_s": 5.734,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:34.378000+00:00"
+  },
+  {
+   "latency_s": 5.736,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 3,
+   "send_ts": "2026-12-15T09:03:34.378000+00:00"
+  },
+  {
+   "latency_s": 5.75,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:34.362000+00:00"
+  },
+  {
+   "latency_s": 5.752,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 2,
+   "send_ts": "2026-12-15T09:03:34.362000+00:00"
+  },
+  {
+   "latency_s": 5.765,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-erin",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.347000+00:00"
+  },
+  {
+   "latency_s": 5.767,
+   "channel": 1002,
+   "sender": "df-alice",
+   "receiver": "df-frank",
+   "seq": 1,
+   "send_ts": "2026-12-15T09:03:34.347000+00:00"
+  }
+ ],
+ "provenance": {
+  "date_utc": "2026-12-15T09:03:40+00:00",
+  "commit_measured": "5035628",
+  "machine": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.13",
+  "command": "python bench/stage3/aggregate.py C:\\Users\\GMND\\.unsloth\\studio\\sandbox\\tt-public\\bench\\stage3\\evidence\\20261215-5035628 --json C:\\Users\\GMND\\.unsloth\\studio\\sandbox\\tt-public\\bench\\stage3\\evidence\\20261215-5035628\\stats.json",
+  "inputs": [
+   {
+    "file": "collector.jsonl",
+    "sha256": "c2e2cdee83cae3452b1e88963a6773fa98084f6d2c193e0429758a03dcbc4b60",
+    "lines": 11,
+    "records": 11,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-alice.jsonl",
+    "sha256": "d933983503cf76429a71b7a5c9e9ec52ed163d8321ab667021c4bbfbb52aa722",
+    "lines": 21,
+    "records": 21,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-bob.jsonl",
+    "sha256": "18dc34861c041b71657b271ab9a39ff9894818f01e9f1a7737be50eb58a30968",
+    "lines": 20,
+    "records": 20,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-cara.jsonl",
+    "sha256": "509313d6ffb4f256b8a3b441dd1aab9a8b78c0156fbec97e2f8606bb43d3a7bd",
+    "lines": 20,
+    "records": 20,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-erin.jsonl",
+    "sha256": "afd9605d5fb8c55869de458f473b828a14ba4bfa9ac7553358554b8d56e98c01",
+    "lines": 23,
+    "records": 23,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-frank.jsonl",
+    "sha256": "1e8cfeee7d8f62befc4a5547b3c0110c5ff8176851b42fe1687533facb3ccef9",
+    "lines": 23,
+    "records": 23,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "df-mcp.jsonl",
+    "sha256": "40cb4a1c63d818376fb99ef9effc79ea8a3616842966dba145b8c699993a1391",
+    "lines": 20,
+    "records": 20,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "hub.jsonl",
+    "sha256": "75028a28749e5b216a07ed4199322c0e4d694007981181eb253b1c1ff4c47fa6",
+    "lines": 51,
+    "records": 51,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   },
+   {
+    "file": "hub2.jsonl",
+    "sha256": "71084c920cb9deabe7771bb929b55e31cd6b36debfeb90f040c88c44fcdc7f65",
+    "lines": 17,
+    "records": 17,
+    "malformed_lines": 0,
+    "foreign_json_lines": 0,
+    "bad_ts": 0
+   }
+  ]
+ }
+}

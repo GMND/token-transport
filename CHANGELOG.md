@@ -42,7 +42,11 @@ ROADMAP v3 Stage 2 — issue #71).
   replay) + garbage-line resilience, and a mid-session hub kill → restart →
   full-backlog byte-exact recovery; D5 cross-checks the aggregated census
   against the phase structure (the run only records when every number
-  reproduces exactly).
+  reproduces exactly). First run committed:
+  `bench/stage3/evidence/20261215-5035628/` + `bench/stage3/RESULTS.md`
+  (15/15 cross-checks GREEN; live p50 49 ms / spool-recovery p50 5.05 s;
+  4 rejection reasons exact; 47-frame backlog recovered byte-exact,
+  0 duplicates; findings F-259-1 fixed / F-259-2 documented).
 - Behavior tests grown to 232 tests + 33 subtests (+18 Stage-3 aggregation
   tests from #72; +1 MCP `--hub` attachment test from #72).
 

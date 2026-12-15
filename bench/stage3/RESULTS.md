@@ -1,0 +1,166 @@
+# Stage-3 usage statistics — extended dogfood evidence (issue #72)
+
+The ROADMAP v3 Stage-3 agent-executable record (OC-4; sources (a) extended
+dogfooding runs + (b) instrumented telemetry aggregation). One canonical run
+of `bench/stage3/dogfood.py` on the Stage-0/1 infrastructure — REAL
+processes on loopback TCP (hub processes, CLI processes, an `ottp-mcp`
+server process) — aggregated by `bench/stage3/aggregate.py` with
+RESULTS.md discipline: every number below is from that exact run, with
+provenance. The runner cross-checks the aggregated census against the
+phase structure (15 checks, all GREEN) — the evidence is true by
+construction or the run dies loud.
+
+**Acceptance is OWNER-GATED** (rule 2): the agent layer ships here; issue
+#72 stays the stage tracker at `status:review` until the owner declares
+sufficient real-usage data. pypistats stays N/A under Scheme A until beta.
+C-2 reconciliation (D5): the Phase S lab benchmarks remain VALID
+prototype-stage evidence — this run is the real-usage layer the paper and
+alpha notes will eventually cite, not a replacement.
+
+## Provenance of the committed evidence
+
+| | |
+|---|---|
+| Date (UTC) | 2026-12-15T09:03:32Z |
+| Commit measured | `5035628` (working tree identical at run time) |
+| Machine | Windows 11 (10.0.26300-SP0) — the development host |
+| Python | 3.13.13 (CPython) |
+| Tokenizer family / channel | qwen4 (pinned, registry-verified at every join — ARCH-9 test scope) / 1002 |
+| Topology | one host: 2 hub-process generations + 6 CLI/MCP node processes + 1 control/orchestrator process, all real subprocesses on loopback TCP, ttlog JSONL on every process |
+| Command | `python bench/stage3/dogfood.py` (total 8.1 s; telemetry span 7.702 s) |
+| Evidence set | `evidence/20261215-5035628/` (9 JSONL inputs, 206 records, 0 malformed / 0 foreign lines; `stats.json` = the aggregation with per-input sha256; `run-summary.json` = phase results + the 15 cross-checks) |
+
+Reproduce:
+
+```
+git checkout 5035628
+python -m pip install -e ".[test,mcp]"
+python bench/stage3/dogfood.py        # -> evidence/<UTC-date>-<short-sha>/ + prints the tables
+python bench/stage3/aggregate.py bench/stage3/evidence/<dir>   # re-aggregate any time
+```
+
+## Session map (one run, six phases)
+
+| Phase | Processes | What it does |
+|---|---|---|
+| D0 | hub#1 (`python -m proto.transport`, `--port 0`, spool dir) + control connection | strict mode armed on 1002 via the control protocol (mode truth = hub memory) |
+| D1 | CLI repls `df-alice` ↔ `df-bob` ↔ `df-cara` (real `python -m proto.cli --hub`) | 3-node strict-channel conversation: 6 + 4 + 3 signed frames, fan-out to both peers per send (26 deliveries), every drain byte-exact (tokens + wire sizes), 0 duplicates; one deliberate empty `recv` → exit-4 timeout probe |
+| D2 | `ottp-mcp` server process (real MCP SDK client, `--hub` = hub#1) as node `df-mcp` | cross-surface interop: the join DRAINED the 13-frame D1 backlog (A1 recovery at the MCP surface — `receive()` returned it byte-exact), then sent 4 frames that alice/bob/cara each received byte-exact; empty `receive` → timeout event |
+| D3 | control connection + one raw socket | four wire-level rejections onto strict 1002 (unsigned / unregistered / bad_signature / replay — each raised client-side AND logged hub-side); a garbage non-JSON line drew the malformed-JSON error response and the hub survived it (status call after) |
+| D4 | hub#1 HARD-killed mid-session; hub#2 (NEW process, SAME spool dir) + CLI `df-erin`/`df-frank` | loud sender probe after the kill (TransportError envelope); mode state observed reset (`{}`) → strict re-armed; both fresh nodes drained the full 17-frame backlog byte-exact FIFO (0 duplicates), then a live 2+2 exchange over the restarted hub |
+| D5 | — | `aggregate.py` over the whole evidence set → `stats.json`; 15 cross-checks of census vs phase structure; `run-summary.json` |
+
+## Usage statistics (the Stage-3 classes, measured)
+
+### Sessions
+
+| Metric | Value |
+|---|---|
+| Hub generations | 2 (hub#1 killed mid-session; hub#2 over the same spool) |
+| Node joins (`transport.joined`) | 6 (df-alice, df-bob, df-cara, df-mcp, df-erin, df-frank) |
+| Connections opened / closed / spans paired | 10 / 7 / 7 (3 unpaired = the three CLI connections killed WITH hub#1 in D4 — honest accounting, not a loss) |
+| Connection span (paired, s) | min 0.001 · p50 1.261 · max 6.095 |
+| Node activity | alice: 6 sends / 11 recvs / 1 timeout · bob: 4 / 13 / 0 · cara: 3 / 14 / 0 · df-mcp: 4 / 13 / 1 · erin: 2 / 19 / 0 · frank: 2 / 19 / 0 |
+
+Note on the 10th connection: D3 uses a DEDICATED control connection for the
+rogue publishes (plus one raw garbage socket) — the census accounts for both.
+
+### Messages
+
+| Metric | Value |
+|---|---|
+| `node.send` | 21 (all `text` mode, all v0.2 signed — strict 1002; 239 tokens, 2139 wire bytes, mean frame 101.9 B) |
+| `hub.publish` | 21 → 42 deliveries (fan-out: D1 13×2, D2 4×3, D4 4×1), all spooled |
+| `node.recv` | 89 (live 42 + spool-recovery 47), 1043 tokens decoded |
+| Per-node sends | alice 6 · bob 4 · cara 3 · df-mcp 4 · erin 2 · frank 2 |
+
+### Delivery latency (node.send → node.recv pairing, same-host wall clocks)
+
+| Window | n | min | p50 | mean | p90 | p95 | max |
+|---|---|---|---|---|---|---|---|
+| **Live delivery** (pump, subscribed receivers) | 42 | 0.000 | **0.049** | 0.249 | 0.568 | 0.581 | 0.612 |
+| **Spool recovery** (backlog drained at join) | 47 | 2.023 | **5.045** | 4.230 | 5.736 | 5.752 | 5.767 |
+
+Accounting is exact: paired 89 = live 42 (= `deliveries_total`) + recovery
+47 (= `drain_frames`); unmatched sends 0; redeliveries 0; negative-latency
+anomalies 0. The recovery window measures time-to-recovery (send sat in the
+spool across the D4 kill/restart until a fresh node joined), not wire
+latency — the two are reported separately on purpose.
+
+## Cross-checks (D5 — every number above cross-checked, 15/15 GREEN)
+
+The runner re-aggregates the committed logs and asserts the census against
+the phase structure; the evidence is only written when every number
+reproduces exactly (the run dies loud otherwise):
+
+| Check | Result |
+|---|---|
+| node_send == plan | GREEN — 21 == 21 |
+| hub_publish == plan | GREEN — 21 == 21 |
+| deliveries_total == plan | GREEN — 42 == 42 |
+| node_recv == plan | GREEN — 89 == 89 |
+| spool appends == plan | GREEN — 21 == 21 |
+| depth high-water == plan | GREEN — {'1002': 21} |
+| drains == plan | GREEN — 3/47 == 3/47 |
+| rejection reasons exact | GREEN — {bad_signature: 1, replay: 1, unregistered: 1, unsigned: 1} |
+| recv timeouts == plan | GREEN — 2 == 2 |
+| hub generations == 2 | GREEN — 2 |
+| node set exact | GREEN — 6 nodes |
+| latency accounting exact | GREEN — paired=89 unmatched=0 redeliveries=0 negative=0 |
+| live pairs == deliveries | GREEN — 42 == 42 |
+| recovery pairs == drain_frames | GREEN — 47 == 47 |
+| live deliveries fast | GREEN — p95=0.581 s (< 30 s bound) |
+
+Machine-readable: `evidence/20261215-5035628/run-summary.json` (phases +
+provenance + checks) and `stats.json` (full aggregation + per-input sha256).
+
+## Findings (OC-4 protocol debugging against real behavior)
+
+- **F-259-1 (FIXED this cycle):** `ottp-mcp` could not attach to an
+  independent hub process — `TransportSession` supported `hub_addr` since
+  #68/B3-(a), but the server entry point never exposed it, so the MCP
+  surface could not participate in Stage-0/1-infrastructure workflows at
+  all. Fix: `--hub HOST:PORT` (`tt_mcp/server.py`, `5f4ac2c`) + behavior
+  test with hub-side observer proof.
+- **F-259-2 (observation, no code change):** the hub server answers a
+  malformed request line with a `{"ok": false, "exc": "ValueError",
+  "message": "malformed JSON request line"}` response and survives (proven
+  by the post-garbage `status` call), but emits NO telemetry event. D3
+  asserts the response directly. A `hub.bad_request_line` event could be
+  added in a later cycle if the owner wants the hub-side census complete.
+- **Connection-census explanation (not an anomaly):** hub#1 logged 7
+  conn_open — orchestrator control connection, alice/bob/cara, df-mcp, the
+  D3 dedicated control connection (rogue publishes go over their own
+  connection, by design), and the garbage socket; 3 spans are unpaired
+  because alice/bob/cara died WITH hub#1 (the mid-session hard kill), and
+  a killed process logs no conn_close. The D3 control connection's 1 ms
+  lifespan and the garbage socket's are real and expected.
+
+## Rejection coverage matrix (this topology)
+
+| Rejection class | Exercised | Path |
+|---|---|---|
+| strict `unsigned` / `unregistered` / `bad_signature` / `replay` | YES (1 each) | D3 control-connection publishes |
+| `banned` | NO — in-process only | moderation has no wire flow (transport.py header, by design); needs an in-hub ban, out of process-level scope |
+| `transport.bad_frame` (client side) | NO | needs corruption of a pushed deliver line mid-flight; not injectable without a proxy between hub and client (Stage-1 chaos proxy drops whole lines instead) |
+| `node.recv_error` | NO | queue-level failure injection has no real-behavior path on loopback |
+| garbage request line (server resilience) | YES (F-259-2) | raw socket, D3 |
+
+The aggregator counts whatever the logs contain (zeros included) — the
+census never invents coverage.
+
+## Stage-3 context
+
+- **C-2 reconciliation (D5-confirmed, proposal §7.2):** the Phase S lab
+  benchmarks (`bench/RESULTS.md`) remain VALID prototype-stage evidence,
+  quoted with provenance; this run ADDS the real-usage layer (multi-process
+  dogfooding telemetry) they are complemented by — nothing is replaced or
+  invalidated.
+- **pypistats (source c):** N/A under Scheme A until beta (OI-5); stays
+  optional.
+- **Acceptance is OWNER-GATED:** the agent-executable layer (tooling +
+  runs + recorded statistics) ships with this evidence; issue #72 stays
+  open as the stage tracker at `status:review` until the owner declares
+  sufficient real-usage data (rule 2 — `[OWNER]` never blocks).
+- **D3 paper revisit trigger** (proposal §7.3) is evaluated at the stage
+  level, not by this run; Phase D stays FROZEN (OI-2).
