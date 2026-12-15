@@ -222,6 +222,15 @@ class HubClient:
         except OSError as e:
             raise TransportError(
                 f"cannot connect to hub at {host}:{port}: {e}") from e
+        # The connect timeout applies to the CONNECTION ATTEMPT only. Clear
+        # it BEFORE the reader thread starts (it blocks in recv immediately,
+        # and an in-progress recv keeps the timeout it started with): a
+        # timeout-mode socket would kill the reader with socket.timeout after
+        # 10 idle seconds, and a session idle longer than that would report
+        # "connection closed" while the hub is perfectly healthy (finding
+        # F-257-2, issue #69). The hello handshake stays bounded by call()'s
+        # queue timeout; per-call response waits are bounded the same way.
+        sock.settimeout(None)
         client = cls(sock, f"{host}:{port}")
         try:
             hello = client.call("hello", {"client": "ottp",

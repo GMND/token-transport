@@ -78,6 +78,25 @@ wire-format change; no package-version bump (release tags stay gated).
   ARCH-9). Localhost-only pre-alpha test infrastructure — explicitly NOT
   "proven in real operation" evidence; G3 (network transport) stays open
   (SPEC.md §5 implementation-status note).
+- **Stage-1 networked-transport test harness** (issue #69, ROADMAP v3
+  Tier 1; OC-2 decentralized-network testing): `test/test_transport_stage1.py`
+  — 7 tests, every one driving REAL processes over REAL loopback sockets
+  (no mocks, no stubs): ≥2 real CLI processes exchange SIGNED qwen4 v0.2
+  tokens through an independent hub process on a strict channel with zero
+  loss (canonical wire sizes pinned); mid-session hub kill/restart
+  preserves FIFO + exactly-once (loud failure at the kill boundary,
+  byte-exact spool drain on the A1 rejoin path, retry recovery);
+  tampered-signature + legacy-compat/mode-switch security over the wire
+  (reason codes intact; replay/unsigned/unregistered stay pinned by
+  B3-(a)); seeded chaos loss-injection through a real proxy process
+  (`bench/stage1/chaos_proxy.py` — deliver drops detectable as §9.3 seq
+  gaps, FIFO-on-arrival, zero duplicates, the cursor-advance boundary
+  pinned honestly; publish drops fail loud and same-frame retry recovers).
+  Evidence tooling: `bench/stage1/ttproc.py` (ttlog-attaching wrapper for
+  real entry points) + `bench/stage1/collect.py` (canonical session run →
+  committed JSONL evidence + `bench/stage1/RESULTS.md` tables). Tier 2
+  (≥2 real hosts) = `[OWNER]` — never blocks (rule 2); recorded
+  `[OWNER-PENDING]`.
 
 ### Changed
 
@@ -104,11 +123,11 @@ wire-format change; no package-version bump (release tags stay gated).
   (dev-host canonical tables + CI-matrix per-OS rows), every table citing its
   bench command and commit SHA; `bench/RESULTS.md` gained the CI-matrix
   re-run section first (stub rule: not in RESULTS.md → not in the paper).
-- Behavior tests grown to 206 tests + 33 subtests (fuzz suite added;
+- Behavior tests grown to 213 tests + 33 subtests (fuzz suite added;
   +1 varint-boundary test from the #59 conformance audit; +4 qwen4
   behavior tests from the #53 ARCH-9 test-scope switch; +5 §9.4
   attestation tests from #39; +9 localhost-hub transport tests from
-  #68).
+  #68; +7 Stage-1 Tier-1 networked-transport tests from #69).
 - Evaluation tolerance wording now cites the **measured five-run variance
   band** instead of the assumed "few percent" (study 2026-12-12, dev host
   at `faa33c1`): throughput and p50/mean within ~3% of the five-run median
@@ -136,6 +155,20 @@ wire-format change; no package-version bump (release tags stay gated).
   `spec v0.2 §2`; the adjacent bare `(§2.1)` claim qualified to
   `(SPEC.md §2.1)` (schema table: `vocab_sha256` MUST since 0.2) —
   docs/comments only, zero behavior change.
+- **Strict-channel sign-on-join for CLI/MCP clients** (issue #69 finding
+  F-257-1): `Node.__init__` now syncs the client-side send view from the
+  hub's channel mode at join time (the hub carries the mode truth, SPEC.md
+  §9.1), making A5.2 "strict channels sign automatically" reachable from
+  the plain join paths — before, a CLI process on a strict channel sent
+  unsigned v0.1 and the hub rejected it (`unsigned`). A rejoin re-syncs
+  (the §10(2) migration path); hub-side enforcement is unchanged, so a
+  stale view fails loud, never silent.
+- **Idle hub connections no longer die at the connect timeout** (issue
+  #69 finding F-257-2): `HubClient` kept the 10 s connect timeout on the
+  lifetime socket, so an idle reader thread raised `socket.timeout` after
+  10 s and a healthy session reported "connection closed"; the timeout is
+  now cleared after the connection attempt (the hello handshake and
+  per-call response waits stay bounded by the queue timeouts).
 - **Decoder leak caught by the new fuzzer** (`e915248`): mutated senders with
   invalid UTF-8 raised `UnicodeDecodeError` from both decode paths
   (`_decode_v1`/`_decode_v2`) instead of `FrameError`; a new `_read_sender`

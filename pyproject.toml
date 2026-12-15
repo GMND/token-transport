@@ -58,3 +58,6 @@ ignore = [
 # without an editable install; the imports legitimately follow that code.
 "bench/bench.py" = ["E402"]
 "experiment/run_experiment.py" = ["E402"]
+# Stage-1 evidence tooling (issue #69): same sys.path-bootstrap pattern as
+# bench/bench.py — the proto import legitimately follows that code.
+"bench/stage1/*.py" = ["E402"]

@@ -107,6 +107,16 @@ class Node:
         self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client view)
         self.inbox = hub.join(node_id, channel, self.public_key_hex,
                               vocab_sha256 or None)
+        # The hub carries the channel-mode truth (SPEC.md §9.1): sync the
+        # client-side send view at join time so "strict channels sign
+        # automatically" (A5.2) is reachable from the plain join paths
+        # (CLI, MCP server) — issue #69 finding F-257-1. A rejoin re-syncs
+        # (the §10.2 migration path: every member re-joins). Both hub
+        # shapes (in-process ``Hub``, transport ``HubClient``) expose
+        # ``channel_mode``; a mid-session hub-side flip needs a rejoin to
+        # be seen — enforcement stays hub-side either way, so a stale view
+        # fails loud (reason ``unsigned``), never silent.
+        self.set_channel_mode(channel, hub.channel_mode(channel))
 
     # -- onboarding -----------------------------------------------------
     @classmethod
@@ -166,7 +176,7 @@ class Node:
                 f"unknown channel mode {mode!r} (expected strict|auth|legacy)")
 
     def channel_mode(self, channel: int) -> str:
-        """Return the current send mode for a channel ("legacy" unless set)."""
+        """Return the send mode for a channel (synced from the hub at join)."""
         return self._channel_modes.get(channel, "legacy")
 
     # -- transport ----------------------------------------------------------
