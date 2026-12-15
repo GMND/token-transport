@@ -111,7 +111,7 @@ class Node:
         # client-side send view at join time so "strict channels sign
         # automatically" (A5.2) is reachable from the plain join paths
         # (CLI, MCP server) — issue #69 finding F-257-1. A rejoin re-syncs
-        # (the §10.2 migration path: every member re-joins). Both hub
+        # (the §10(2) migration path: every member re-joins). Both hub
         # shapes (in-process ``Hub``, transport ``HubClient``) expose
         # ``channel_mode``; a mid-session hub-side flip needs a rejoin to
         # be seen — enforcement stays hub-side either way, so a stale view
