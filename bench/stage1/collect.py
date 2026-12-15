@@ -28,6 +28,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
 import platform
@@ -113,6 +114,28 @@ def _phase(name, **fields):
     ttlog.log_event("stage1.phase", name=name, **fields)
 
 
+#: every spawned process, reaped at exit: a loud death mid-run (an evidence
+#: assertion failing) otherwise leaks hub/proxy/CLI processes that HOLD the
+#: evidence file handles on Windows ("Device or resource busy" then blocks
+#: cleanup of the failed run's partial evidence).
+_CHILDREN = []
+
+
+def _reap():
+    """Best-effort kill of every still-alive spawned process (atexit)."""
+    for obj in _CHILDREN:
+        try:
+            if isinstance(obj, Repl):
+                obj.stop()
+            elif obj.poll() is None:
+                obj.kill()
+        except Exception:
+            pass
+
+
+atexit.register(_reap)
+
+
 def start_hub(spool_dir, log):
     """Start the hub PROCESS via the ttproc wrapper; return (proc, addr)."""
     args = [sys.executable, str(TT), str(log), "proto.transport",
@@ -126,6 +149,7 @@ def start_hub(spool_dir, log):
         err = proc.stderr.read()
         proc.kill()
         raise RuntimeError(f"hub did not start: {line!r} / {err[:400]}")
+    _CHILDREN.append(proc)
     return proc, line.strip().split()[-1]
 
 
@@ -174,6 +198,7 @@ class Repl:
             cwd=str(_REPO), env=_env())
         self._lines = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
+        _CHILDREN.append(self)
 
     def _pump(self):
         """Reader thread: stdout lines -> queue (None sentinel at EOF)."""
@@ -235,6 +260,7 @@ def start_proxy(hub_addr, seed, drop_deliver_p, log):
         err = proc.stderr.read()
         proc.kill()
         raise RuntimeError(f"proxy did not start: {line!r} / {err[:400]}")
+    _CHILDREN.append(proc)
     return proc, line.strip().split()[-1]
 
 
@@ -388,8 +414,14 @@ def main():
                      "join_plus_drain_seconds": round(time.monotonic() - t4, 3)}
     _phase("p4_restart_drain", drained=5)
 
-    # -- P5: chaos — deliver-loss injection in front of hub#2 (real CLI)
-    proxy, paddr = start_proxy(addr2, CHAOS_SEED, CHAOS_DROP_P,
+    # -- P5: chaos — deliver-loss injection (real CLI through a real proxy).
+    # ISOLATED session: a fresh hub process on a FRESH spool, mirroring the
+    # CI test. hub#2's spool still carries the P2/P4 history, and a fresh
+    # receiver drains it into the live stream (a multi-sender seq mix that
+    # breaks the single-sender accounting below), so the chaos phase gets
+    # an empty spool of its own.
+    hub3, addr3 = start_hub(out_dir / "spool-chaos", out_dir / "hub3.jsonl")
+    proxy, paddr = start_proxy(addr3, CHAOS_SEED, CHAOS_DROP_P,
                                out_dir / "chaos-drops.jsonl")
     dave = Repl(out_dir / "dave.jsonl", paddr)
     erin = Repl(out_dir / "erin.jsonl", paddr)
@@ -411,6 +443,7 @@ def main():
     env = erin.expect("recv")
     assert env["ok"], env
     got = env["result"]["messages"]
+    assert all(m["sender"] == "ev-dave" for m in got), got
     got_seqs = [m["seq"] for m in got]
     assert got_seqs == sorted(got_seqs), "FIFO broken under chaos"
     drops = [json.loads(ln) for ln in
@@ -423,6 +456,8 @@ def main():
     assert len(got) + len(dropped_seqs) == 10
 
     summary["p5"] = {"seed": CHAOS_SEED, "drop_deliver_p": CHAOS_DROP_P,
+                     "session": "isolated: fresh hub#3 process on a fresh "
+                                "spool (mirrors the CI test)",
                      "published": 10, "received": len(got),
                      "dropped": len(dropped_seqs),
                      "dropped_seqs": dropped_seqs,
@@ -433,6 +468,7 @@ def main():
     dave.stop()
     erin.stop()
     stop_hub(proxy)
+    stop_hub(hub3)
     _phase("p5_chaos", received=len(got), dropped=len(dropped_seqs))
 
     # -- P6: tables + machine-readable summary ---------------------------
