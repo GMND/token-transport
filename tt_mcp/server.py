@@ -6,6 +6,14 @@ so any MCP-capable agent framework can drive the token-level transport
 
 Run:
     python -m tt_mcp --registry registry/registry.json [--node-config cfg.json]
+        [--hub HOST:PORT]
+
+``--hub`` attaches the session to an INDEPENDENT localhost hub process over
+the loopback JSONL transport (the same shape the CLI's ``--hub`` flag
+drives; issue #68 / ROADMAP B3-(a)) — exposed on the server since issue
+#72 so dogfooding/Stage-3 runs can put an MCP node on the real hub
+process. Without it the session keeps the in-process hub (prototype scope,
+spec gap G3).
 
 All protocol/log messages go to stderr — stdout is the MCP channel.
 """
@@ -15,6 +23,8 @@ import argparse
 import asyncio
 import sys
 from pathlib import Path
+
+from proto.transport import TransportError
 
 from . import __version__
 from .session import TransportSession
@@ -113,6 +123,10 @@ def main(argv=None) -> None:
                     help="path to registry.json (default: ./registry/registry.json)")
     ap.add_argument("--node-config", default=None,
                     help="node config JSON to auto-join at startup")
+    ap.add_argument("--hub", default=None,
+                    help="HOST:PORT of an independent localhost hub process "
+                         "(issue #68 / B3-(a); issue #72); default: "
+                         "in-process hub (prototype scope, spec gap G3)")
     ap.add_argument("--version", action="version",
                     version=f"ottp {__version__}")
     args = ap.parse_args(argv)
@@ -122,7 +136,10 @@ def main(argv=None) -> None:
     if not registry_path.exists():
         ap.error(f"registry not found: {registry_path} (pass --registry)")
 
-    session = TransportSession(registry_path)
+    try:
+        session = TransportSession(registry_path, hub_addr=args.hub)
+    except TransportError as e:
+        ap.error(f"hub connection error: {e}")
 
     if args.node_config:
         result = session.join_from_config(args.node_config)
