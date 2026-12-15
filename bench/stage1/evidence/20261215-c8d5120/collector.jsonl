@@ -1,0 +1,10 @@
+{"ts":"2026-12-15T05:51:11.749+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:54348"}
+{"ts":"2026-12-15T05:51:11.749+00:00","event":"stage1.phase","level":"INFO","name":"p1_strict","addr":"127.0.0.1:54348"}
+{"ts":"2026-12-15T05:51:13.588+00:00","event":"stage1.phase","level":"INFO","name":"p2_signed_exchange","frames":8}
+{"ts":"2026-12-15T05:51:13.589+00:00","event":"transport.reader_end","level":"INFO","addr":"127.0.0.1:54348"}
+{"ts":"2026-12-15T05:51:13.607+00:00","event":"stage1.phase","level":"INFO","name":"p3_mid_session_kill"}
+{"ts":"2026-12-15T05:51:13.742+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:54352"}
+{"ts":"2026-12-15T05:51:14.464+00:00","event":"stage1.phase","level":"INFO","name":"p4_restart_drain","drained":5}
+{"ts":"2026-12-15T05:51:16.131+00:00","event":"stage1.phase","level":"INFO","name":"p5_chaos","received":5,"dropped":5}
+{"ts":"2026-12-15T05:51:16.132+00:00","event":"transport.reader_end","level":"INFO","addr":"127.0.0.1:54352"}
+{"ts":"2026-12-15T05:51:16.135+00:00","event":"stage1.phase","level":"INFO","name":"p6_done","total":4.526}

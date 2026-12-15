@@ -1,0 +1,8 @@
+{"ts":"2026-12-15T05:51:14.853+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:54356"}
+{"ts":"2026-12-15T05:51:15.860+00:00","event":"transport.joined","level":"INFO","addr":"127.0.0.1:54356","node_id":"ev-erin","channel":1002}
+{"ts":"2026-12-15T05:51:16.041+00:00","event":"node.recv","level":"INFO","node_id":"ev-erin","channel":1002,"sender":"ev-dave","seq":2,"n_tokens":12}
+{"ts":"2026-12-15T05:51:16.042+00:00","event":"node.recv","level":"INFO","node_id":"ev-erin","channel":1002,"sender":"ev-dave","seq":7,"n_tokens":12}
+{"ts":"2026-12-15T05:51:16.042+00:00","event":"node.recv","level":"INFO","node_id":"ev-erin","channel":1002,"sender":"ev-dave","seq":8,"n_tokens":12}
+{"ts":"2026-12-15T05:51:16.042+00:00","event":"node.recv","level":"INFO","node_id":"ev-erin","channel":1002,"sender":"ev-dave","seq":9,"n_tokens":12}
+{"ts":"2026-12-15T05:51:16.042+00:00","event":"node.recv","level":"INFO","node_id":"ev-erin","channel":1002,"sender":"ev-dave","seq":10,"n_tokens":13}
+{"ts":"2026-12-15T05:51:16.103+00:00","event":"node.recv_timeout","level":"INFO","node_id":"ev-erin","channel":1002,"timeout":0.05}

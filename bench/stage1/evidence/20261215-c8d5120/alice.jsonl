@@ -1,0 +1,11 @@
+{"ts":"2026-12-15T05:51:11.911+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:54348"}
+{"ts":"2026-12-15T05:51:12.443+00:00","event":"transport.joined","level":"INFO","addr":"127.0.0.1:54348","node_id":"ev-alice","channel":1002}
+{"ts":"2026-12-15T05:51:12.986+00:00","event":"node.send","level":"INFO","node_id":"ev-alice","channel":1002,"seq":1,"n_tokens":11,"frame_bytes":102,"mode":"text","signed":true}
+{"ts":"2026-12-15T05:51:13.508+00:00","event":"node.send","level":"INFO","node_id":"ev-alice","channel":1002,"seq":2,"n_tokens":11,"frame_bytes":102,"mode":"text","signed":true}
+{"ts":"2026-12-15T05:51:13.521+00:00","event":"node.send","level":"INFO","node_id":"ev-alice","channel":1002,"seq":3,"n_tokens":11,"frame_bytes":102,"mode":"text","signed":true}
+{"ts":"2026-12-15T05:51:13.535+00:00","event":"node.send","level":"INFO","node_id":"ev-alice","channel":1002,"seq":4,"n_tokens":11,"frame_bytes":102,"mode":"text","signed":true}
+{"ts":"2026-12-15T05:51:13.548+00:00","event":"node.send","level":"INFO","node_id":"ev-alice","channel":1002,"seq":5,"n_tokens":11,"frame_bytes":102,"mode":"text","signed":true}
+{"ts":"2026-12-15T05:51:13.587+00:00","event":"node.recv","level":"INFO","node_id":"ev-alice","channel":1002,"sender":"ev-bob","seq":1,"n_tokens":11}
+{"ts":"2026-12-15T05:51:13.588+00:00","event":"node.recv","level":"INFO","node_id":"ev-alice","channel":1002,"sender":"ev-bob","seq":2,"n_tokens":11}
+{"ts":"2026-12-15T05:51:13.588+00:00","event":"node.recv","level":"INFO","node_id":"ev-alice","channel":1002,"sender":"ev-bob","seq":3,"n_tokens":11}
+{"ts":"2026-12-15T05:51:13.589+00:00","event":"transport.reader_end","level":"INFO","addr":"127.0.0.1:54348"}
