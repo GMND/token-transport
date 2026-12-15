@@ -1,0 +1,362 @@
+"""Behavior tests for the Stage-3 telemetry aggregator (issue #72).
+
+``bench/stage3/aggregate.py`` is the committed, reproducible ttlog JSONL
+aggregation tool of ROADMAP v3 Stage 3; these tests pin its behavior on
+SYNTHETIC logs (the real-process numbers live in the committed evidence
+under ``bench/stage3/evidence/`` + RESULTS.md):
+
+  * census — records, by_event/by_level, malformed + foreign line counting
+  * sessions — connection span pairing (LIFO per addr), node activity spans
+  * messages — send/publish/recv counts, tokens, wire bytes, fan-out
+  * delivery latency — (channel, sender, seq, receiver) pairing, earliest
+    match = live delivery, repeat matches = redeliveries, negative
+    latencies excluded, unmatched sends counted
+  * rejections — publish_rejected by reason/sender; anomaly event census
+  * spool — appends, depth high-water, drains/frames
+  * CLI end-to-end — main() over a directory writes stats.json with
+    provenance (command + commit + machine + per-input sha256)
+
+The module is loaded by file path (bench/ is not a package — the harness
+scripts are run as ``python bench/stage3/...``).
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+_AGG = REPO / "bench" / "stage3" / "aggregate.py"
+
+
+def _load_aggregate():
+    """Import bench/stage3/aggregate.py by file path."""
+    spec = importlib.util.spec_from_file_location("stage3_aggregate", _AGG)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["stage3_aggregate"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+agg = _load_aggregate()
+
+_T0 = datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _ts(offset_s):
+    """ttlog-format timestamp at T0 + offset seconds."""
+    return (_T0 + timedelta(seconds=offset_s)).isoformat(timespec="milliseconds")
+
+
+def _rec(offset_s, event, level="INFO", **fields):
+    """One synthetic ttlog record."""
+    r = {"ts": _ts(offset_s), "event": event, "level": level}
+    r.update(fields)
+    return r
+
+
+def _line(obj):
+    return json.dumps(obj, separators=(",", ":"))
+
+
+# ---------------------------------------------------------------- fixtures
+
+def _happy_path_records():
+    """Exercise every stat class at once in one hub-generation fixture."""
+    recs = [
+        _rec(0.0, "hub.server_started", host="127.0.0.1", port=54321),
+        # node sessions open (hub-side conn events)
+        _rec(0.1, "hub.conn_open", addr="127.0.0.1:50001"),
+        _rec(0.2, "hub.conn_open", addr="127.0.0.1:50002"),
+        _rec(0.3, "transport.joined", addr="127.0.0.1:54321",
+             node_id="alice", channel=1002),
+        _rec(0.4, "transport.joined", addr="127.0.0.1:54321",
+             node_id="bob", channel=1002),
+        # alice sends seq 1 (signed, text); bob receives 50 ms later
+        _rec(1.0, "node.send", node_id="alice", channel=1002, seq=1,
+             n_tokens=7, frame_bytes=102, mode="text", signed=True),
+        _rec(1.01, "hub.publish", sender="alice", channel=1002, seq=1,
+             deliveries=1, spool_index=0),
+        _rec(1.02, "spool.append", channel=1002, index=0, sender="alice",
+             seq=1, bytes=240),
+        _rec(1.05, "node.recv", node_id="bob", channel=1002, sender="alice",
+             seq=1, n_tokens=7),
+        # alice sends seq 2; NOBODY receives it (unmatched)
+        _rec(2.0, "node.send", node_id="alice", channel=1002, seq=2,
+             n_tokens=5, frame_bytes=100, mode="text", signed=True),
+        _rec(2.01, "hub.publish", sender="alice", channel=1002, seq=2,
+             deliveries=0, spool_index=1),
+        _rec(2.02, "spool.append", channel=1002, index=1, sender="alice",
+             seq=2, bytes=236),
+        # a rejection (strict: unsigned)
+        _rec(3.0, "hub.publish_rejected", level="WARNING", sender="rogue",
+             channel=1002, seq=9, reason="unsigned", channel_mode="strict"),
+        # bob receives alice seq 1 AGAIN -> redelivery (drain after restart)
+        _rec(30.0, "spool.drain", channel=1002, node_id="bob", frames=2),
+        _rec(30.1, "node.recv", node_id="bob", channel=1002, sender="alice",
+             seq=1, n_tokens=7),
+        # bob empty recv -> timeout anomaly
+        _rec(31.0, "node.recv_timeout", node_id="bob", channel=1002,
+             timeout=0.5),
+        # connections close
+        _rec(40.0, "hub.conn_close", addr="127.0.0.1:50001"),
+        _rec(41.0, "hub.conn_close", addr="127.0.0.1:50002"),
+    ]
+    return recs
+
+
+class TestReadRecords:
+    def test_counts_malformed_foreign_and_bad_ts(self, tmp_path):
+        p = tmp_path / "mix.jsonl"
+        p.write_text("\n".join([
+            _line(_rec(0.0, "hub.server_started")),
+            "{not json",
+            _line({"kind": "deliver", "frame_hex": "ab"}),   # foreign JSON
+            _line({"ts": "not-a-date", "event": "x", "level": "INFO"}),
+            "",                                              # blank: skipped
+        ]) + "\n", encoding="utf-8")
+        recs, malformed, foreign, bad_ts, lines = agg.read_records(p)
+        assert len(recs) == 2
+        assert malformed == 1
+        assert foreign == 1
+        assert bad_ts == 1
+        assert lines == 4
+
+
+class TestCensus:
+    def test_event_and_level_census(self):
+        stats = agg.aggregate(_happy_path_records())
+        cen = stats["census"]
+        assert cen["records"] == 18
+        assert cen["by_event"]["node.send"] == 2
+        assert cen["by_event"]["node.recv"] == 2
+        assert cen["by_event"]["hub.publish_rejected"] == 1
+        # the only WARNING in the fixture is the publish rejection
+        # (node.recv_timeout logs at INFO in the real ttlog wiring)
+        assert cen["by_level"]["WARNING"] == 1
+        # compare parsed values (isoformat() normalizes ".000" away)
+        assert datetime.fromisoformat(cen["time_span"]["first"]) == _T0
+        assert datetime.fromisoformat(cen["time_span"]["last"]) == \
+            _T0 + timedelta(seconds=41)
+        assert cen["time_span"]["seconds"] == pytest.approx(41.0)
+
+
+class TestSessions:
+    def test_connection_spans_paired_lifo(self):
+        stats = agg.aggregate(_happy_path_records())
+        c = stats["sessions"]["connections"]
+        assert c["opened"] == 2 and c["closed"] == 2
+        assert c["spans_paired"] == 2
+        assert c["unpaired"] == 0
+        s = c["span_seconds"]
+        assert s["count"] == 2
+        assert s["min"] == pytest.approx(39.9)   # 0.1 -> 40.0
+        assert s["max"] == pytest.approx(40.8)   # 0.2 -> 41.0
+
+    def test_node_activity_spans(self):
+        stats = agg.aggregate(_happy_path_records())
+        nodes = stats["sessions"]["nodes"]
+        assert set(nodes) == {"alice", "bob"}
+        assert nodes["alice"]["sends"] == 2
+        assert nodes["alice"]["recvs"] == 0
+        assert nodes["bob"]["recvs"] == 2
+        assert nodes["bob"]["timeouts"] == 1
+        assert nodes["bob"]["span_seconds"] == pytest.approx(29.95)
+
+    def test_hub_generation_and_join_counts(self):
+        stats = agg.aggregate(_happy_path_records())
+        assert stats["sessions"]["hub_generations"] == 1
+        assert stats["sessions"]["joins"] == 2
+
+
+class TestMessages:
+    def test_counts_tokens_and_bytes(self):
+        stats = agg.aggregate(_happy_path_records())
+        m = stats["messages"]
+        ns = m["node_send"]
+        assert ns["count"] == 2
+        assert ns["signed"] == 2
+        assert ns["by_node"]["alice"]["n_tokens"] == 12
+        assert ns["by_node"]["alice"]["frame_bytes"] == 202
+        assert ns["frame_bytes_mean"] == pytest.approx(101.0)
+        assert ns["by_mode"] == {"text": 2}
+        assert m["hub_publish"]["count"] == 2
+        assert m["hub_publish"]["deliveries_total"] == 1
+        assert m["hub_publish"]["spooled"] == 2
+        assert m["node_recv"]["count"] == 2
+        assert m["node_recv"]["by_node"] == {"bob": 2}
+        assert m["node_recv"]["n_tokens_total"] == 14
+
+
+class TestDeliveryLatency:
+    def test_pairing_unmatched_and_redelivery(self):
+        stats = agg.aggregate(_happy_path_records())
+        dl = stats["delivery_latency"]
+        # seq 1: bob received it live (1.05-1.0) AND again at 30.1 -> the
+        # first match pairs, the repeat counts as a redelivery (drain)
+        assert dl["paired"] == 1
+        assert dl["unmatched_sends"] == 1        # seq 2 never received
+        assert dl["redeliveries"] == 1
+        assert dl["negative_excluded"] == 0
+        s = dl["seconds"]
+        assert s["count"] == 1
+        assert s["min"] == pytest.approx(0.05)
+        pair = stats["latency_pairs"][0]
+        assert pair["sender"] == "alice" and pair["receiver"] == "bob"
+        assert pair["seq"] == 1 and pair["channel"] == 1002
+
+    def test_fanout_pairs_each_receiver_once(self):
+        recs = [
+            _rec(1.0, "node.send", node_id="a", channel=1002, seq=1,
+                 n_tokens=3, frame_bytes=90, mode="text", signed=True),
+            _rec(1.02, "node.recv", node_id="b", channel=1002, sender="a",
+                 seq=1, n_tokens=3),
+            _rec(1.05, "node.recv", node_id="c", channel=1002, sender="a",
+                 seq=1, n_tokens=3),
+        ]
+        dl = agg.aggregate(recs)["delivery_latency"]
+        assert dl["paired"] == 2
+        assert dl["redeliveries"] == 0
+        assert dl["unmatched_sends"] == 0
+        receivers = {p["receiver"] for p in
+                     agg.aggregate(recs)["latency_pairs"]}
+        assert receivers == {"b", "c"}
+
+    def test_negative_latency_excluded_not_paired(self):
+        # recv ts BEFORE send ts (clock skew guard) -> excluded, not paired
+        recs = [
+            _rec(10.0, "node.send", node_id="a", channel=1002, seq=1,
+                 n_tokens=3, frame_bytes=90, mode="text", signed=True),
+            _rec(5.0, "node.recv", node_id="b", channel=1002, sender="a",
+                 seq=1, n_tokens=3),
+        ]
+        dl = agg.aggregate(recs)["delivery_latency"]
+        assert dl["paired"] == 0
+        assert dl["negative_excluded"] == 1
+        assert dl["seconds"]["count"] == 0
+
+    def test_seq_is_per_sender_key(self):
+        # same (channel, seq) from two senders must NOT cross-pair
+        recs = [
+            _rec(1.0, "node.send", node_id="a", channel=1002, seq=1,
+                 n_tokens=3, frame_bytes=90, mode="text", signed=True),
+            _rec(2.0, "node.send", node_id="b", channel=1002, seq=1,
+                 n_tokens=3, frame_bytes=90, mode="text", signed=True),
+            _rec(3.0, "node.recv", node_id="c", channel=1002, sender="b",
+                 seq=1, n_tokens=3),
+        ]
+        stats = agg.aggregate(recs)
+        dl = stats["delivery_latency"]
+        assert dl["paired"] == 1
+        assert dl["unmatched_sends"] == 1
+        assert stats["latency_pairs"][0]["sender"] == "b"
+
+
+class TestRejections:
+    def test_publish_rejected_by_reason_and_sender(self):
+        stats = agg.aggregate(_happy_path_records())
+        rj = stats["rejections"]
+        assert rj["publish_rejected_total"] == 1
+        assert rj["by_reason"] == {"unsigned": 1}
+        assert rj["by_sender"] == {"rogue": 1}
+        assert rj["node.recv_timeout"] == 1
+
+    def test_all_anomaly_events_censused(self):
+        recs = [
+            _rec(1.0, "transport.bad_line", level="WARNING", addr="x"),
+            _rec(2.0, "transport.bad_frame", level="WARNING", addr="x"),
+            _rec(3.0, "transport.reader_end", addr="x"),
+            _rec(4.0, "node.recv_error", level="ERROR", node_id="n"),
+            _rec(5.0, "moderation.complaint_rejected", level="WARNING",
+                 complainant="n", channel=1002, target="t"),
+            _rec(6.0, "hub.ban_applied", target="t", channel=1002),
+        ]
+        rj = agg.aggregate(recs)["rejections"]
+        assert rj["transport.bad_line"] == 1
+        assert rj["transport.bad_frame"] == 1
+        assert rj["transport.reader_end"] == 1
+        assert rj["node.recv_error"] == 1
+        assert rj["moderation.complaint_rejected"] == 1
+        assert rj["hub.ban_applied"] == 1
+
+
+class TestSpool:
+    def test_appends_depth_high_water_and_drains(self):
+        stats = agg.aggregate(_happy_path_records())
+        sp = stats["spool"]
+        assert sp["appends"] == 2
+        assert sp["by_channel"] == {"1002": 2}
+        assert sp["depth_high_water"] == {"1002": 2}
+        assert sp["bytes_total"] == 240 + 236
+        assert sp["drains"] == 1
+        assert sp["drain_frames"] == 2
+        assert sp["drain_by_node"] == {"bob": 1}
+
+
+class TestHelpers:
+    def test_percentile_nearest_rank(self):
+        vals = list(range(1, 101))     # 1..100
+        assert agg._percentile(vals, 50) == 50
+        assert agg._percentile(vals, 95) == 95
+        assert agg._percentile(vals, 100) == 100
+        assert agg._percentile([], 50) is None
+
+    def test_stats_empty_and_full(self):
+        assert agg._stats([]) == {"count": 0}
+        s = agg._stats([1.0, 2.0, 3.0])
+        assert s["count"] == 3
+        assert s["min"] == 1.0 and s["max"] == 3.0
+        assert s["p50"] == pytest.approx(2.0)
+
+    def test_render_report_contains_key_rows(self):
+        stats = agg.aggregate(_happy_path_records())
+        txt = agg.render_report(stats)
+        assert "## ttlog telemetry census" in txt
+        assert "## Delivery latency" in txt
+        assert "## Spool" in txt
+        assert "hub.publish_rejected: 1" in txt
+
+
+class TestCliEndToEnd:
+    def test_main_over_directory_writes_stats_json(self, tmp_path, capsys):
+        ev = tmp_path / "evidence"
+        ev.mkdir()
+        (ev / "hub.jsonl").write_text(
+            "\n".join(_line(r) for r in _happy_path_records()
+                       if r["event"].startswith(("hub.", "spool.",
+                                                 "transport."))) + "\n",
+            encoding="utf-8")
+        (ev / "node.jsonl").write_text(
+            "\n".join(_line(r) for r in _happy_path_records()
+                       if r["event"].startswith("node.")) + "\n",
+            encoding="utf-8")
+        (ev / "foreign.jsonl").write_text(
+            _line({"kind": "deliver", "frame_hex": "00"}) + "\n",
+            encoding="utf-8")
+        out = tmp_path / "stats.json"
+        rc = agg.main([str(ev), "--json", str(out)])
+        assert rc == 0
+        captured = capsys.readouterr()
+        assert "## Sessions" in captured.out
+        data = json.loads(out.read_text(encoding="utf-8"))
+        # provenance block (RESULTS.md discipline)
+        prov = data["provenance"]
+        assert prov["command"].startswith("python bench/stage3/aggregate.py")
+        assert prov["machine"] and prov["python"]
+        assert {i["file"] for i in prov["inputs"]} == {
+            "hub.jsonl", "node.jsonl", "foreign.jsonl"}
+        by_file = {i["file"]: i for i in prov["inputs"]}
+        assert by_file["foreign.jsonl"]["foreign_json_lines"] == 1
+        assert len(by_file["hub.jsonl"]["sha256"]) == 64
+        # cross-file aggregation: the exchange still pairs
+        assert data["delivery_latency"]["paired"] == 1
+        assert data["messages"]["node_send"]["count"] == 2
+        assert data["census"]["foreign_json_lines"] == 1
+
+    def test_main_raises_on_missing_path(self):
+        with pytest.raises(SystemExit):
+            agg.main(["/nonexistent/xyz.jsonl"])
