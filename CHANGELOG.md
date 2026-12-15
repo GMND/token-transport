@@ -15,6 +15,37 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
+### Added
+
+- **Stage-3 telemetry aggregation tool** (`bench/stage3/aggregate.py`,
+  issue #72, ROADMAP v3 Stage 3): ttlog JSONL aggregation over any dogfood
+  run's logs — sessions (hub generations, connection spans, node activity
+  spans), messages (send/publish/recv counts, tokens, wire bytes, fan-out),
+  delivery latency ((channel, sender, seq, receiver) pairing; earliest match
+  = live delivery, repeats = redeliveries), rejection census (publish
+  rejections by reason/sender + anomaly events), and spool depth/recovery
+  (appends, per-channel high-water, drains/frames) — with per-input sha256 +
+  command/commit/machine provenance (`--json`). Behavior tests:
+  `test/test_aggregate_stage3.py` (18).
+- **`ottp-mcp --hub HOST:PORT`** (`tt_mcp/server.py`, issue #72 / OC-4):
+  the MCP server can now attach to an INDEPENDENT localhost hub process —
+  `TransportSession` already supported `hub_addr` (issue #68 / B3-(a)) but
+  the server entry point never exposed it (finding F-259-1, fixed here).
+  Behavior test: `test_mcp_stdio.py::
+  test_mcp_server_attaches_to_independent_hub` (real hub process + SDK
+  client + hub-side observer proof).
+- **Extended dogfooding runner** (`bench/stage3/dogfood.py`, issue #72):
+  real multi-process workflows on the Stage-0/1 infrastructure — a 3-node
+  strict-channel conversation, an MCP-surface node on the same hub process
+  (cross-surface interop + A1 join-drain recovery at the MCP surface),
+  four wire-level rejection paths (unsigned / unregistered / bad_signature /
+  replay) + garbage-line resilience, and a mid-session hub kill → restart →
+  full-backlog byte-exact recovery; D5 cross-checks the aggregated census
+  against the phase structure (the run only records when every number
+  reproduces exactly).
+- Behavior tests grown to 232 tests + 33 subtests (+18 Stage-3 aggregation
+  tests from #72; +1 MCP `--hub` attachment test from #72).
+
 ## [0.3.0-alpha.2] — 2026-12-15
 
 The first **public** alpha milestone (ROADMAP v3 Stage 2; Scheme A):
