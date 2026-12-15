@@ -8,13 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Two version tracks move in lockstep: the **protocol** (spec + wire format —
 `spec/SPEC.md` is canonical) and the **package** (`pyproject.toml`). The
 protocol's `0x02` wire version (spec v0.3, implemented) first ships in
-package release `0.3.0-alpha.1`.
+package release `0.3.0-alpha.1`. From `0.3.0-alpha.2` on, the package
+version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
+the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
+ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
-Post-alpha.1 work — ROADMAP Phase S (primary statistics) + Phase D (paper):
-benchmark harness, fuzz hardening, lint gate, CI artifact pipelines. No
-wire-format change; no package-version bump (release tags stay gated).
+## [0.3.0-alpha.2] — 2026-12-15
+
+The first **public** alpha milestone (ROADMAP v3 Stage 2; Scheme A):
+everything since `0.3.0-alpha.1` — Stage-0 completion (join-time
+attestation §9.4, localhost hub-process transport, D7 docstring↔spec
+audit), the OTTP rename (distribution `ottp`, CLIs `ottp` + `ottp-mcp`),
+qwen4 test scope (ARCH-9), the Phase S benchmark harness + CI matrix,
+fuzz hardening, the lint + docstring gate, and the Stage-1 Tier-1
+networked-transport harness + committed session evidence. No wire-format
+change. First release where `pyproject.toml` carries the release version
+(`0.3.0a2`, PEP 440). **PyPI untouched** — the first upload remains
+`ottp==0.3.0b1` behind the explicit owner go-instruction (OI-5).
 
 ### Added
 
