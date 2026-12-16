@@ -130,37 +130,40 @@ def test_rollback_missing_snapshot_raises(tmp_path):
 class _FakeReleases:
     """A minimal local GitHub-releases-shaped HTTP server.
 
-    Serves ``/repos/OWNER/REPO/releases/latest`` (JSON) + the asset
-    files. ``assets`` maps name -> bytes. Tests point a
+    Serves ``/repos/OWNER/REPO/releases`` (the full list, paginated,
+    pre-release-INCLUSIVE — the production source per F-314-1/issue #6;
+    there is deliberately NO ``releases/latest`` route) + the asset
+    files. ``releases`` defaults to the single release ``[tag]``;
+    pass an explicit list (dicts with ``tag_name``/``assets``/
+    optional ``draft``) to exercise selection. ``assets`` maps
+    name -> bytes for the default release. Tests point a
     ``GitHubReleases(api_base=...)`` at it — the production code path
     (urllib + JSON + SHA-256) runs unmodified.
     """
 
-    def __init__(self, tag, assets: dict):
+    def __init__(self, tag, assets: dict, releases=None):
         self.tag = tag
         self.assets = assets
+        self.releases = releases
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):  # silence
                 pass
 
-            def do_GET(self):
-                if self.path == "/repos/OWNER/REPO/releases/latest":
-                    body = json.dumps({
-                        "tag_name": outer.tag,
+            def _release_entry(self, name):
+                return {"tag_name": outer.tag,
+                        "prerelease": True,
+                        "draft": False,
                         "assets": [{"name": n,
                                     "browser_download_url":
                                         f"http://127.0.0.1:"
-                                        f"{self.server.server_address[1]}/dl/{n}"}
-                                   for n in outer.assets],
-                    }).encode()
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                elif self.path.startswith("/dl/"):
+                                        f"{self.server.server_address[1]}"
+                                        f"/dl/{n}"}
+                                   for n in outer.assets]}
+
+            def do_GET(self):
+                if self.path.startswith("/dl/"):
                     name = self.path[len("/dl/"):]
                     data = outer.assets.get(name)
                     if data is None:
@@ -171,9 +174,33 @@ class _FakeReleases:
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
-                else:
+                    return
+                if not self.path.startswith("/repos/OWNER/REPO/releases"):
                     self.send_response(404)
                     self.end_headers()
+                    return
+                if self.path.startswith("/repos/OWNER/REPO/releases/latest"):
+                    # F-314-1: production never calls this route; the
+                    # real GitHub /latest endpoint 404s on a
+                    # pre-release-only repo. The fake mirrors that.
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if self.path.rstrip("/").endswith("releases") or \
+                        "?" in self.path:
+                    if outer.releases is not None:
+                        body = json.dumps(outer.releases).encode()
+                    else:
+                        body = json.dumps(
+                            [self._release_entry(outer.tag)]).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
 
         self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever,
@@ -311,6 +338,83 @@ def test_run_update_full_cycle(tmp_path):
         # the snapshot holds the pre-update state (rollback safety)
         snap_state = Path(result["snapshot"]) / "state"
         assert (snap_state / "channel_1002.log").read_text() == "wire\n"
+    finally:
+        fake.stop()
+
+
+# -- F-314-1: the source is the full list (pre-releases work; no /latest) ---
+
+def _entry(tag, assets, prerelease=True, draft=False):
+    return {"tag_name": tag, "prerelease": prerelease, "draft": draft,
+            "assets": [{"name": n, "browser_download_url": ""}
+                       for n in assets]}
+
+
+def test_source_picks_highest_among_prereleases():
+    """F-314-1: a pre-release-only list works (the old /latest 404s here)."""
+    releases = [_entry("v0.3.0-alpha.2", ["a.whl"]),
+                _entry("v0.3.0-alpha.3", ["b.whl"]),
+                _entry("v0.3.0-alpha.10", ["c.whl"]),
+                _entry("v0.3.0", ["d.whl"], prerelease=False)]
+    fake = _FakeReleases("v0.3.0-alpha.3", {}, releases=releases).start()
+    try:
+        source = GitHubReleases(repo="OWNER/REPO", api_base=fake.api_base)
+        assert source.latest()["tag"] == "v0.3.0"  # final outranks alphas
+    finally:
+        fake.stop()
+    fake = _FakeReleases("v0.3.0-alpha.3", {},
+                         releases=[r for r in releases
+                                   if r["tag_name"] != "v0.3.0"]).start()
+    try:
+        source = GitHubReleases(repo="OWNER/REPO", api_base=fake.api_base)
+        assert source.latest()["tag"] == "v0.3.0-alpha.10"  # numeric order
+    finally:
+        fake.stop()
+
+
+def test_source_excludes_drafts_and_keeps_is_newer_gate():
+    """Drafts are never the source; the is_newer gate blocks downgrades."""
+    releases = [_entry("v9.9.9", ["d.whl"], draft=True),
+                _entry("v1.2.3", ["e.whl"])]
+    fake = _FakeReleases("v9.9.9", {}, releases=releases).start()
+    try:
+        source = GitHubReleases(repo="OWNER/REPO", api_base=fake.api_base)
+        assert source.latest()["tag"] == "v1.2.3"
+        # the gate: a candidate equal/older than current is a no-op
+        assert is_newer("v1.2.3", "1.2.3") is False
+        assert is_newer("v1.2.2", "1.2.3") is False
+        assert is_newer("v1.3.0a1", "1.2.9") is True
+    finally:
+        fake.stop()
+
+
+def test_behavior_update_cycle_prerelease_only_server(tmp_path):
+    """RULE-4 behavior test (F-314-1).
+
+    The full cycle works against a pre-release-ONLY fake server — no
+    /releases/latest route at all. Real urllib/JSON/SHA-256 path;
+    v0.0.1 -> v0.0.2-alpha.1.
+    """
+    artifact = b"fake-wheel-bytes"
+    sha = hashlib.sha256(artifact).hexdigest()
+    assets = {"ottp-0.0.2a1-py3-none-any.whl": artifact,
+              SHA_ASSET_NAME: f"{sha}  ottp-0.0.2a1-py3-none-any.whl\n".encode()}
+    releases = [_entry("v0.0.1", ["ottp-0.0.1-py3-none-any.whl"]),
+                _entry("v0.0.2-alpha.1", list(assets))]
+    fake = _FakeReleases("v0.0.2-alpha.1", assets, releases=releases).start()
+    port = fake.server.server_address[1]
+    for rel in releases:
+        for a in rel["assets"]:
+            a["browser_download_url"] = f"http://127.0.0.1:{port}/dl/{a['name']}"
+    try:
+        source = GitHubReleases(repo="OWNER/REPO", api_base=fake.api_base)
+        rel = source.latest()
+        assert rel["tag"] == "v0.0.2-alpha.1"
+        result = apply_update(rel, tmp_path / "state",
+                              tmp_path / "work", "0.0.1")
+        assert result["updated"] is True
+        assert result["tag"] == "v0.0.2-alpha.1"
+        assert result["sha256"] == sha
     finally:
         fake.stop()
 

@@ -328,8 +328,11 @@ true` in the forum config, then start the forum as usual:
 
 Behavior (one cycle, per release):
 
-1. **Source** — GitHub releases (`GET /repos/<repo>/releases/latest`;
-   free, zero-cost compatible).
+1. **Source** — GitHub releases (the full releases list,
+   `GET /repos/<repo>/releases` — paginated, pre-release-inclusive,
+   drafts excluded; highest tag wins under PEP 440 ordering; free,
+   zero-cost compatible). The `releases/latest` endpoint is NOT used —
+   GitHub excludes pre-releases there (defect F-314-1, issue #6).
 2. **Integrity** — SHA-256 verify BEFORE applying. Every release must
    carry an `ottp-update.sha256` asset (one line per artifact:
    `<sha256-hex>  <artifact-name>`). A release WITHOUT the asset is

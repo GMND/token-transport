@@ -58,9 +58,26 @@ ROADMAP v3 Stage 2 — issue #71).
   speaking `ottp-hub/1` JSONL over WebSocket. Zero-cost: Workers Free plan.
   Deployed at `https://ottp-forum.gmnd-link.workers.dev`; offline
   verification included (`test-local.mjs` + `test-hub.mjs`, 28 checks).
-- Behavior tests grown to 269 tests + 33 subtests (+36 forum tests,
-  incl. 3 live forum-process end-to-end tests; verified with
-  `pytest --collect-only`: 269 tests + 33 subtests).
+- Behavior tests grown to 296 tests + 33 subtests (+36 forum tests +
+  +24 updater tests carried from Cycles 312-313, +3 F-314-1
+  source-selection tests this cycle; verified with
+  `pytest --collect-only`: 296 tests + 33 subtests).
+
+### Fixed
+
+- **F-314-1 — auto-update source 404s on pre-release-only repos**
+  (`proto/updater.py`, issue #6): `GitHubReleases.latest()` queried
+  `GET /repos/OWNER/REPO/releases/latest` — GitHub excludes
+  pre-releases there, so the repo's pre-release-only alpha line returned
+  404 and the supervisor could never discover an update. The source is
+  now the full releases list (paginated, pre-release-INCLUSIVE; drafts
+  excluded), sorted with the existing PEP 440 `parse_tag` ordering;
+  the `is_newer` gate is unchanged (never downgrade). `parse_tag`
+  additionally normalizes the repo's `vX.Y.Z-alpha.N` tag form. New
+  tests: highest-among-pre-releases selection (final outranks alphas;
+  `alpha.10` orders numerically), draft exclusion + gate, and a rule-4
+  behavior cycle against a pre-release-only server with NO
+  `/releases/latest` route. Wire format unchanged.
 
 ## [0.3.0-alpha.3] — 2026-12-16
 

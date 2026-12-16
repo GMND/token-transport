@@ -11,8 +11,12 @@ every release (alpha -> beta -> stable).
 `proto/updater.py` — the mechanism, in one module:
 
 1. **Source** — GitHub releases (free; zero-cost compatible). The updater
-   queries `GET /repos/GMND/token-transport/releases/latest`
-   (unauthenticated by default; the GitHub API rate limit applies).
+   queries the FULL releases list `GET /repos/GMND/token-transport/releases`
+   (paginated, pre-release-INCLUSIVE; drafts excluded) and picks the
+   highest tag with the PEP 440 ordering (unauthenticated by default;
+   the GitHub API rate limit applies). The `releases/latest` endpoint
+   is NOT used — GitHub excludes pre-releases there, so a
+   pre-release-only line would 404 (defect F-314-1, issue #6).
 2. **Integrity** — SHA-256 verify BEFORE applying. The release ships an
    `ottp-update.sha256` asset (one line per artifact:
    `<sha256-hex>  <artifact-name>`). Every artifact download is verified

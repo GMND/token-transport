@@ -12,8 +12,13 @@ The minimal-but-real mechanism (7763417532 item 3), all inside this
 module:
 
 1. **Source** — GitHub releases (free; zero-cost compatible per 7762743652).
-   ``GitHubReleases`` queries ``GET /repos/OWNER/REPO/releases/latest``
-   (unauthenticated when no token is given — the API rate limit applies).
+   ``GitHubReleases`` queries ``GET /repos/OWNER/REPO/releases`` — the
+   full, PAGINATED, PRE-RELEASE-INCLUSIVE list (drafts excluded) — and
+   picks the highest tag with the PEP 440 ``parse_tag`` ordering. The
+   ``releases/latest`` endpoint is NOT used: GitHub excludes
+   pre-releases there, so a pre-release-only line (every alpha) would
+   404 (defect F-314-1, issue #6). Unauthenticated when no token is
+   given — the API rate limit applies.
 2. **Integrity** — SHA-256 verify BEFORE applying. The release ships an
    optional ``ottp-update.sha256`` asset: one line
    ``<sha256-hex>  <artifact-name>``. When the asset exists, every
@@ -102,6 +107,12 @@ def parse_tag(tag):
     pre = (m.group(4) or "").lower()
     if not pre:
         return (major, minor, patch, 0, -1, "")
+    # the repo writes pre-release tags as ``vX.Y.Z-alpha.N`` (hyphen +
+    # dotted number; e.g. v0.3.0-alpha.3). Normalize that form before
+    # the PEP 440 rank match so ``alpha.10`` orders numerically.
+    dm = re.match(r"^(alpha|beta)[-.]?(\d+)$", pre)
+    if dm:
+        pre = {"alpha": "a", "beta": "b"}[dm.group(1)] + dm.group(2)
     pm = re.match(r"^(a|b|rc|dev)[-.]?(\d*)$", pre)
     if not pm:
         raise UpdateError(f"unparsable pre-release in tag {tag!r}: {pre!r}")
@@ -177,11 +188,46 @@ class GitHubReleases:
             return json.loads(r.read())
 
     def latest(self) -> dict:
-        """Return the latest release as ``{tag, assets: {name: url}}``."""
-        rel = self._get(f"/repos/{self.repo}/releases/latest")
-        tag = rel.get("tag_name")
-        if not tag:
-            raise UpdateError("the latest release carries no tag_name")
+        """Return the newest release as ``{tag, assets: {name: url}}``.
+
+        The source is the FULL releases list (paginated, pre-release-
+        INCLUSIVE; drafts excluded) — the ``releases/latest`` endpoint
+        excludes pre-releases and 404s on a pre-release-only line
+        (defect F-314-1, issue #6). The highest tag wins under the PEP
+        440 ``parse_tag`` ordering, so a final release outranks every
+        pre-release of the same line automatically. The existing
+        ``is_newer`` gate downstream keeps the mechanism from ever
+        downgrading.
+        """
+        path = f"/repos/{self.repo}/releases"
+        best = None
+        page = 1
+        while True:
+            rels = self._get(f"{path}?per_page=100&page={page}")
+            if not isinstance(rels, list):
+                raise UpdateError(
+                    f"the release source returned a non-list for {path}")
+            for rel in rels:
+                if rel.get("draft"):
+                    continue
+                tag = rel.get("tag_name")
+                if not tag:
+                    continue
+                try:
+                    key = parse_tag(tag)
+                except UpdateError:
+                    continue  # an unparsable tag can never be "latest"
+                if best is None or key > best[0]:
+                    best = (key, rel)
+            if len(rels) < 100:
+                break
+            page += 1
+        if best is None:
+            raise UpdateError(
+                f"the release source {self.repo} carries no usable "
+                "release (all drafts or none)")
+        rel = best[1]
+        tag = rel["tag_name"]
         assets = {a["name"]: a["browser_download_url"]
                   for a in rel.get("assets", [])}
         log_event("forum.update_query", repo=self.repo, tag=tag,
