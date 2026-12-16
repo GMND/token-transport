@@ -7,7 +7,7 @@ ttlog JSONL attached to every process via ``bench/stage1/ttproc.py`` and
 the statistics aggregated by ``bench/stage3/aggregate.py`` WITH provenance
 (RESULTS.md discipline: command + commit SHA + machine + Python).
 
-Phases (one run, six phases — the same evidence discipline as
+Phases (one run, ten phases — the same evidence discipline as
 ``bench/stage1/collect.py``; every step asserts its key invariant, so a
 failed assertion means NO evidence is written — the run dies loud):
 
@@ -31,12 +31,25 @@ failed assertion means NO evidence is written — the run dies loud):
       two fresh CLI nodes (erin/frank) each drain the full 17-frame
       backlog byte-exact FIFO with 0 duplicates, then a live 2+2 exchange
       over the restarted hub
+  F1  forum-surface conversation — fa/fb/fc real CLI repls on a real
+      ``python -m proto.forum`` process (strict-by-default registry
+      policy — the forum applies its OWN policy, no control setup);
+      fan-out bursts 4+2, every drain byte-exact (issue #73)
+  F2  forum strict gates on the wire — a replayed frame + an unsigned
+      frame published through a control connection onto the forum's
+      strict 1002 (each raises forum-side with the matching reason)
+  F3  forum store-and-forward + HARD kill — fa's 2 frames spool with no
+      live subscribers; a timeout probe; then the forum is HARD-killed
+      mid-session (fa's next send fails loud — the B3-(a) contract)
+  F4  forum restart + recovery — forum#2 over the SAME spool (legacy
+      policy — the config-driven two-mode shape); fb2/fa2 drain the
+      backlog byte-exact FIFO; a live 2+2 exchange over forum#2
   D5  aggregation — ``aggregate.py`` over the evidence directory; the
       run-summary cross-checks the EXPECTED telemetry census (every
       number below is asserted, not recorded) and splits delivery latency
-      into the live window (D1-D2 sends) vs recovery deliveries (D4
-      backlog drains); writes run-summary.json + stats.json and prints
-      the RESULTS.md-style tables
+      into the live window (D1-D2 + F1/F4 sends) vs recovery deliveries
+      (D4 + F4 backlog drains); writes run-summary.json + stats.json and
+      prints the RESULTS.md-style tables
 
 Known coverage limits (documented, not gaps in the tool): ``banned``
 rejections are in-process-only (no ban-complaint flow over the wire —
@@ -72,10 +85,16 @@ if str(_REPO) not in sys.path:
 
 from proto import ttlog                                   # noqa: E402
 from proto.framing import (VERSION, VERSION_V2, Frame,   # noqa: E402
-                           decode_frame, frame_v2_prefix)
+                           decode_frame, encode_frame,
+                           frame_v2_prefix)
 from proto.hub import StrictChannelError                # noqa: E402
 from proto.transport import (READY_PREFIX, HubClient,    # noqa: E402
                              parse_hub_addr)
+
+#: forum-server surface (issue #73 forum phases): the alpha product
+#: surface the owner installs/tests (proto/forum.py, Cycle-312)
+FORUM_READY = "forum listening on "
+FCH = 1003                        # the gpt-oss family channel (legacy probe)
 
 #: ttproc wrapper (Stage-1 harness, reused: turns ttlog ON for a real
 #: module run) + pinned qwen4 tokenizer (ARCH-9 test scope)
@@ -98,6 +117,23 @@ MSG_ERIN = ["stage3 dogfood recovery echo one from erin",
             "stage3 dogfood recovery echo two from erin"]  # erin -> frank
 MSG_FRANK = ["stage3 dogfood recovery reply one from frank",
              "stage3 dogfood recovery reply two from frank"]  # frank -> erin
+
+#: F1 conversation bursts on the FORUM server (strict-by-default policy)
+MSG_F1 = [f"stage3 dogfood forum echo-{i} on the forum surface"
+          for i in range(1, 5)]        # fa -> (fb, fc): 4
+MSG_F2 = [f"stage3 dogfood forum relay-{i} back across the forum"
+          for i in range(1, 3)]        # fb -> (fa, fc): 2
+MSG_F4 = ["stage3 dogfood forum offline one from fa",
+          "stage3 dogfood forum offline two from fa"]  # fa -> spool (F3)
+MSG_F5 = ["stage3 dogfood forum live one after the restart",
+          "stage3 dogfood forum live two after the restart"]  # fa -> fb (F4)
+MSG_F6 = ["stage3 dogfood forum reply one from fb",
+          "stage3 dogfood forum reply two from fb"]  # fb -> fa (F4)
+F1_SENDS = 4 + 2                  # fa 4 + fb 2
+F4_LIVE = 2 + 2                   # fa 2 + fb 2
+#: the F4 drains happen BEFORE the F4 live sends: the spool holds the
+#: F1 conversation (6) + the F3 offline frames (2) = 8 frames at drain time
+F_BACKLOG = F1_SENDS + len(MSG_F4)   # 8 frames on the spool at F4 time
 
 D1_SENDS = 13                     # 6 + 4 + 3
 D2_SENDS = 4 if MSG_MCP else 0
@@ -137,6 +173,11 @@ def _tok(msg):
 def _v02_len(sender, seq, ids):
     """Canonical v0.2 wire size: signature base + sig_len byte + 64 B sig."""
     return len(frame_v2_prefix(CH, sender, seq, ids)) + 1 + 64
+
+
+def _v01_len(sender, seq, ids):
+    """Canonical v0.1 wire size (the legacy/unsigned frame — §10 window)."""
+    return len(encode_frame(CH, sender, seq, ids))
 
 
 def _node_config(out_dir, node_id):
@@ -213,6 +254,44 @@ def kill_hub(proc):
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         pass
+
+
+def _forum_config(out_dir, name, **over):
+    """Write a forum config file; return its forward-slashed path string.
+
+    Closed-schema keys only (FORUM_KEYS); the registry path is absolute so
+    the forum process finds it from any cwd.
+    """
+    cfg = {"public": False, "host": "127.0.0.1", "port": 0,
+           "registry": str(REGISTRY).replace("\\", "/"),
+           "spool_dir": str(out_dir / "forum-spool").replace("\\", "/"),
+           "default_mode": "strict", "legacy_channels": [],
+           "strict_channels": [], "auto_update": False}
+    cfg.update(over)
+    path = Path(out_dir) / f"{name}.json"
+    path.write_text(json.dumps(cfg), encoding="utf-8")
+    return str(path).replace("\\", "/")
+
+
+def start_forum(spool_cfg, log):
+    """Start the FORUM PROCESS via the ttproc wrapper; return (proc, addr).
+
+    The ready line is the forum's own ("forum listening on HOST:PORT");
+    the wrapper only turns ttlog ON. The forum applies its OWN channel
+    policy (strict-by-default on registry channels) — no control setup.
+    """
+    args = [sys.executable, str(TT), str(log), "proto.forum",
+            "--config", spool_cfg]
+    proc = subprocess.Popen(args, cwd=str(_REPO), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", env=_env())
+    line = proc.stdout.readline()
+    if not line.startswith(FORUM_READY):
+        err = proc.stderr.read()
+        proc.kill()
+        raise RuntimeError(f"forum did not start: {line!r} / {err[:400]}")
+    _CHILDREN.append(proc)
+    return proc, line.strip().split()[-1]
 
 
 class Repl:
@@ -297,8 +376,12 @@ class Repl:
             pass
 
 
-def _check(msgs, expected, node_label):
-    """Assert a drain matches the expected bursts byte-exact."""
+def _check(msgs, expected, node_label, legacy=False):
+    """Assert a drain matches the expected bursts byte-exact.
+
+    ``legacy=True`` expects v0.1 wire sizes (the forum#2 legacy policy
+    sends unsigned frames — the §10 compatibility window).
+    """
     # tokens + wire sizes re-derived from the qwen4 family
     assert len(msgs) == len(expected), (node_label, len(msgs), expected)
     for m, (sender, seq, text) in zip(msgs, expected):
@@ -307,7 +390,9 @@ def _check(msgs, expected, node_label):
         assert m["text"] == text, (node_label, m)
         ids = _tok(text)
         assert m["tokens"] == ids, (node_label, m)
-        assert m["frame_bytes"] == _v02_len(sender, seq, ids), (node_label, m)
+        want = (_v01_len(sender, seq, ids) if legacy
+                else _v02_len(sender, seq, ids))
+        assert m["frame_bytes"] == want, (node_label, m)
 
 
 def _expected_burst(sender, messages, start_seq=1):
@@ -327,8 +412,9 @@ def _payload(result):
 #: during the D1/D2 live window (alice/bob/cara/df-mcp). Everything else is
 #: a live delivery. This makes len(live)==deliveries_total and
 #: len(recovery)==drain_frames exact cross-checks in D5.
-RECOVERY_RECEIVERS = {"df-erin", "df-frank", "df-mcp"}
-RECOVERY_SENDERS = {"df-alice", "df-bob", "df-cara", "df-mcp"}
+RECOVERY_RECEIVERS = {"df-erin", "df-frank", "df-mcp", "df-fb2", "df-fa2"}
+RECOVERY_SENDERS = {"df-alice", "df-bob", "df-cara", "df-mcp", "df-fa",
+                    "df-fb"}
 
 
 def _plan(d2_ran):
@@ -336,7 +422,8 @@ def _plan(d2_ran):
 
     Derived from the phase structure, not measured — D5 asserts the
     aggregation reproduces it exactly, so the evidence is true by
-    construction or the run dies loud.
+    construction or the run dies loud. The forum phases (F1-F4, issue
+    #73) add their own exact counts on top of the D1-D5 structure.
     """
     d2 = D2_SENDS if d2_ran else 0
     backlog = D1_SENDS + d2
@@ -345,6 +432,22 @@ def _plan(d2_ran):
     # D1 backlog (A1 path) into its inbox — received via the MCP receive
     # tool in D2 (a third spool.drain event, and recovery latency pairs).
     drain_mcp = D1_SENDS if d2_ran else 0
+    # -- forum phases (issue #73) ----------------------------------------
+    # F1: fa sends 4 (fb+fc live), fb sends 2 (fa+fc live), fc sends 0.
+    f1_deliveries = F1_SENDS * 2
+    # F2: rejection probes only (replay + unsigned) — 0 deliveries.
+    f2_deliveries = 0
+    # F3: fa sends 2 frames. fb/fc are STOPPED (CLI processes ended) but
+    # the hub keeps their subscriptions (no disconnect cleanup — a known
+    # B3-(a) limitation), so the frames deliver to the dead queues and
+    # count as deliveries: 2 frames * 2 dead subscribers = 4.
+    f3_dead_deliveries = len(MSG_F4) * 2
+    # F4: fb2's join drains the whole F-backlog (F_BACKLOG frames — every
+    # frame is from fa/fb, none from fb2); fa2's rejoin drains the SAME
+    # backlog (fa2 is a DIFFERENT node id — pending_for only excludes the
+    # drainer's own frames, and fa2 never sent anything before its join).
+    f4_drain_frames = 2 * F_BACKLOG
+    f4_deliveries = F4_LIVE
     return {
         "d2_ran": d2_ran,
         "backlog": backlog,
@@ -360,6 +463,23 @@ def _plan(d2_ran):
         "recv_timeouts": 1 + (1 if d2_ran else 0),
         "hub_generations": 2,
         "nodes": 5 + (1 if d2_ran else 0),
+        # -- forum additions (exact census, issue #73) --------------------
+        "forum_starts": 2,          # forum#1 strict + forum#2 legacy
+        "forum_stops": 0,           # both forums die by kill/terminate
+        "forum_policy_modes": {"strict": 1, "legacy": 1},
+        "f_sends": F1_SENDS + len(MSG_F4) + F4_LIVE,   # 6 + 2 + 4 = 12
+        "f_deliveries": (f1_deliveries + f2_deliveries
+                         + f3_dead_deliveries + f4_deliveries),
+        # forum deliveries that produce latency pairs (the F3 dead-queue
+        # deliveries never reach a CLI -> no node.recv -> no pair)
+        "f_latency_pairs": f1_deliveries + f4_deliveries,
+        "f_spool_appends": F1_SENDS + len(MSG_F4) + F4_LIVE,   # 12
+        "f_spool_drains": 2,        # fb2 join + fa2 rejoin
+        "f_drain_frames": f4_drain_frames,
+        "f_timeouts": 1,            # F3 empty-recv probe
+        "f_rejections": 2,          # F2: replay + unsigned on strict 1002
+        # forum node recv: fa 2 + fb 4 + fc 6 + fb2 10 + fa2 10 = 32
+        "f_recvs": 32,
     }
 
 
@@ -657,6 +777,193 @@ def _phase_d4(out_dir, spool_dir, hub1, alice, bob, cara, summary, d2_ran):
     _phase("d4_recovery", drained=len(exp_backlog))
 
 
+def _phase_f1(out_dir, addr, summary):
+    """F1: 3-node conversation on the FORUM server (strict by policy).
+
+    fa/fb/fc real CLI repls join the strict-by-default qwen4 channel —
+    the forum applies its OWN policy at startup (no control setup);
+    fan-out bursts 4+2 (every send reaches BOTH other subscribers);
+    every drain asserted byte-exact; the registry gate IS the join gate
+    (hash-pinned tokenizer, §9.4 attestation). Returns (fa, fb, fc).
+    """
+    fa = Repl(out_dir / "df-fa.jsonl", addr, "df-fa")
+    fb = Repl(out_dir / "df-fb.jsonl", addr, "df-fb")
+    fc = Repl(out_dir / "df-fc.jsonl", addr, "df-fc")
+    pubkeys = {}
+    for node, nid in ((fa, "df-fa"), (fb, "df-fb"), (fc, "df-fc")):
+        je = node.join(out_dir, nid)
+        pubkeys[nid] = je["result"]["public_key"][:16] + "..."
+
+    # fa -> (fb, fc): 4
+    for i, msg in enumerate(MSG_F1, 1):
+        env = fa.send(msg)
+        assert env["result"]["seq"] == i, env
+    exp_f1 = _expected_burst("df-fa", MSG_F1)
+    _check(fb.recv(len(MSG_F1)), exp_f1, "fb<-fa")
+    _check(fc.recv(len(MSG_F1)), exp_f1, "fc<-fa")
+
+    # fb -> (fa, fc): 2
+    for i, msg in enumerate(MSG_F2, 1):
+        env = fb.send(msg)
+        assert env["result"]["seq"] == i, env
+    exp_f2 = _expected_burst("df-fb", MSG_F2)
+    _check(fa.recv(len(MSG_F2)), exp_f2, "fa<-fb")
+    _check(fc.recv(len(MSG_F2)), exp_f2, "fc<-fb")
+
+    summary["f1"] = {
+        "nodes": ["df-fa", "df-fb", "df-fc"],
+        "policy": "forum strict-by-default (no control setup)",
+        "bursts": {"fa": len(MSG_F1), "fb": len(MSG_F2)},
+        "sends": F1_SENDS, "deliveries": F1_SENDS * 2,
+        "drains_byte_exact": True, "duplicates": 0, "pubkeys": pubkeys,
+    }
+    _phase("f1_forum_conversation", sends=F1_SENDS)
+    return fa, fb, fc
+
+
+def _phase_f2(out_dir, addr, summary):
+    """F2: the forum's strict gates on the wire (replay + unsigned).
+
+    Through a control connection onto the forum's strict 1002: fa's
+    real spooled frame replayed (stale seq -> reason=replay) and an
+    unsigned v0.1 frame (-> reason=unsigned). Each must raise forum-
+    side with the matching reason AND land as hub.publish_rejected.
+    """
+    host, port = parse_hub_addr(addr)
+    ctl = HubClient.connect(host, port)
+    ids = [11, 12, 13]
+
+    spool_log = Path(out_dir) / "forum-spool" / f"channel_{CH}.log"
+    first = decode_frame(bytes.fromhex(spool_log.read_text(
+        encoding="ascii").splitlines()[0]))
+    assert first.sender == "df-fa" and first.seq == 1, first
+
+    # 1. replay: the frame itself, again (stale seq on a registered key)
+    try:
+        ctl.publish(Frame(channel=CH, sender=first.sender, seq=first.seq,
+                          tokens=first.tokens, version=VERSION_V2,
+                          signature=first.signature))
+    except StrictChannelError as e:
+        assert e.reason == "replay", (e.reason, e.reason)
+    else:
+        raise AssertionError("replayed frame was ACCEPTED by the forum")
+
+    # 2. unsigned v0.1 on a strict channel
+    try:
+        ctl.publish(Frame(channel=CH, sender="df-rogue", seq=901,
+                          tokens=ids, version=VERSION))
+    except StrictChannelError as e:
+        assert e.reason == "unsigned", (e.reason, e.reason)
+    else:
+        raise AssertionError("unsigned frame was ACCEPTED by the forum")
+
+    summary["f2"] = {
+        "rejections": {"replay": 1, "unsigned": 1},
+        "mechanism": "control-connection publishes onto strict 1002; each "
+                     "raised StrictChannelError with the matching reason",
+        "note": "hub-side telemetry cross-checked in D6 (by_reason census)",
+    }
+    ctl.close()
+    _phase("f2_forum_gates", rejections=2)
+
+
+def _phase_f3(out_dir, forum1, fa, fb, fc, summary):
+    """F3: offline frames + timeout probe, then the FORUM#1 HARD kill.
+
+    fb/fc stop (their CLI processes end); fa's 2 frames spool with NO
+    live subscribers — store-and-forward while the forum lives. fa's
+    empty recv is the timeout probe (exit 4). Then forum#1 is
+    HARD-killed mid-session while fa's session is alive (fa's next send
+    must fail loud — the B3-(a) no-auto-reconnect contract).
+    """
+    fb.stop()
+    fc.stop()
+    for i, msg in enumerate(MSG_F4, 1):
+        env = fa.send(msg)
+        assert env["result"]["seq"] == len(MSG_F1) + i, env  # fa seq 5, 6
+
+    # spool-only: no live subscriber -> the frames land in the spool log
+    spool_log = Path(out_dir) / "forum-spool" / f"channel_{CH}.log"
+    lines = spool_log.read_text(encoding="ascii").splitlines()
+    assert len(lines) == F1_SENDS + len(MSG_F4), len(lines)
+
+    # timeout probe: fa's own empty recv (nothing left in its inbox)
+    fa.command("recv 1 0.3")
+    env = fa.expect("recv")
+    assert not env["ok"] and env.get("exit") == 4, env
+
+    summary["t_f_kill_iso"] = _now_iso()
+    kill_hub(forum1)          # HARD kill (forum#1 is a process)
+    fa.command("send post-kill probe")
+    env = fa.expect("send")
+    assert not env["ok"] and "TransportError" in env.get("error", ""), env
+    probe = env["error"]
+    fa.stop()
+
+    summary["f3"] = {
+        "offline_frames": len(MSG_F4),
+        "spool_lines_after": len(lines),
+        "timeout_probe": "recv 1 0.3 on an empty inbox -> ok=false exit 4",
+        "probe_after_kill": probe,
+        "kill": "forum#1 HARD-killed mid-session (fa still connected)",
+    }
+    _phase("f3_forum_offline", spooled=len(MSG_F4))
+
+
+def _phase_f4(out_dir, summary, forum_spool_dir):
+    """F4: FORUM#2 over the SAME spool + restart recovery + live 2+2.
+
+    forum#2 starts over forum#1's spool dir with the LEGACY policy on
+    the qwen4 channel (the config-driven two-mode shape: same binary,
+    different config). fb's join drains the whole F-backlog byte-exact
+    FIFO (A1 recovery at the forum surface); fa REJOINS (fresh CLI
+    process — B3-(a): one join per connection) and drains the backlog
+    minus its own frames; then a live 2+2 exchange over forum#2.
+    """
+    cfg2 = _forum_config(out_dir, "forum2", spool_dir=str(forum_spool_dir),
+                         default_mode="legacy", legacy_channels=[CH])
+    forum2, addr2 = start_forum(cfg2, out_dir / "forum2.jsonl")
+
+    fb2 = Repl(out_dir / "df-fb2.jsonl", addr2, "df-fb2")
+    fb2.join(out_dir, "df-fb2")
+    exp_backlog = (_expected_burst("df-fa", MSG_F1)
+                   + _expected_burst("df-fb", MSG_F2)
+                   + _expected_burst("df-fa", MSG_F4, start_seq=5))
+    assert len(exp_backlog) == F_BACKLOG, len(exp_backlog)
+    _check(fb2.recv(len(exp_backlog)), exp_backlog, "fb2-backlog")
+
+    # fa2 rejoins (fresh process, fresh cursor) -> drains the SAME full
+    # backlog (pending_for excludes only the DRAINER's own frames; fa2
+    # never sent anything, so it gets all F_BACKLOG frames)
+    fa2 = Repl(out_dir / "df-fa2.jsonl", addr2, "df-fa2")
+    fa2.join(out_dir, "df-fa2")
+    _check(fa2.recv(len(exp_backlog)), exp_backlog, "fa2-backlog")
+
+    # live 2+2 over forum#2 (fa2 seq 1-2; fb2 continues its own seq)
+    for i, msg in enumerate(MSG_F5, 1):
+        env = fa2.send(msg)
+        assert env["result"]["seq"] == i, env
+    _check(fb2.recv(len(MSG_F5)), _expected_burst("df-fa2", MSG_F5),
+           "fb2<-fa2", legacy=True)
+    for i, msg in enumerate(MSG_F6, 1):
+        env = fb2.send(msg)
+        assert env["result"]["seq"] == i, env  # fb2 is fresh: seq 1, 2
+    _check(fa2.recv(len(MSG_F6)), _expected_burst("df-fb2", MSG_F6),
+           "fa2<-fb2", legacy=True)
+
+    fa2.stop()
+    fb2.stop()
+    stop_hub(forum2)
+    summary["f4"] = {
+        "forum2_policy": "legacy default + 1002 legacy (config-driven)",
+        "backlog_drained": {"df-fb2": len(exp_backlog),
+                            "df-fa2": len(exp_backlog)},
+        "byte_exact": True, "duplicates": 0, "fifo": "exact (append order)",
+        "live_exchange_after_restart": "fa2 2 + fb2 2, byte-exact",
+    }
+    _phase("f4_forum_restart", drained=len(exp_backlog))
+
+
 def _phase_d5(out_dir, summary, d2_ran):
     """D5: aggregate the run's telemetry + assert the expected census.
 
@@ -684,43 +991,56 @@ def _phase_d5(out_dir, summary, d2_ran):
     m, dl = stats["messages"], stats["delivery_latency"]
     rj, sp, ses = stats["rejections"], stats["spool"], stats["sessions"]
     check("node_send == plan",
-          m["node_send"]["count"] == plan["node_send"],
-          f"{m['node_send']['count']} == {plan['node_send']}")
+          m["node_send"]["count"] == plan["node_send"] + plan["f_sends"],
+          f"{m['node_send']['count']} == {plan['node_send']} + "
+          f"{plan['f_sends']}")
     check("hub_publish == plan",
-          m["hub_publish"]["count"] == plan["node_send"],
-          f"{m['hub_publish']['count']} == {plan['node_send']}")
+          m["hub_publish"]["count"] == plan["node_send"] + plan["f_sends"],
+          f"{m['hub_publish']['count']} == {plan['node_send']} + "
+          f"{plan['f_sends']}")
     check("deliveries_total == plan",
-          m["hub_publish"]["deliveries_total"] == plan["deliveries"],
-          f"{m['hub_publish']['deliveries_total']} == {plan['deliveries']}")
+          m["hub_publish"]["deliveries_total"]
+          == plan["deliveries"] + plan["f_deliveries"],
+          f"{m['hub_publish']['deliveries_total']} == {plan['deliveries']} + "
+          f"{plan['f_deliveries']}")
     check("node_recv == plan",
-          m["node_recv"]["count"] == plan["node_recv"],
-          f"{m['node_recv']['count']} == {plan['node_recv']}")
-    check("spool appends == plan", sp["appends"] == plan["spool_appends"],
-          f"{sp['appends']} == {plan['spool_appends']}")
+          m["node_recv"]["count"] == plan["node_recv"] + plan["f_recvs"],
+          f"{m['node_recv']['count']} == {plan['node_recv']} + "
+          f"{plan['f_recvs']}")
+    check("spool appends == plan",
+          sp["appends"] == plan["spool_appends"] + plan["f_spool_appends"],
+          f"{sp['appends']} == {plan['spool_appends']} + "
+          f"{plan['f_spool_appends']}")
     check("depth high-water == plan",
           sp["depth_high_water"] == {"1002": plan["spool_appends"]},
           sp["depth_high_water"])
     check("drains == plan",
           (sp["drains"], sp["drain_frames"])
-          == (plan["drains"], plan["drain_frames"]),
+          == (plan["drains"] + plan["f_spool_drains"],
+              plan["drain_frames"] + plan["f_drain_frames"]),
           f"{sp['drains']}/{sp['drain_frames']} == "
-          f"{plan['drains']}/{plan['drain_frames']}")
+          f"{plan['drains'] + plan['f_spool_drains']}/"
+          f"{plan['drain_frames'] + plan['f_drain_frames']}")
     check("rejection reasons exact",
-          rj["by_reason"] == {"bad_signature": 1, "replay": 1,
-                              "unsigned": 1, "unregistered": 1},
+          rj["by_reason"] == {"bad_signature": 1, "replay": 2,
+                              "unsigned": 2, "unregistered": 1},
           rj["by_reason"])
     check("recv timeouts == plan",
-          rj.get("node.recv_timeout", 0) == plan["recv_timeouts"],
-          f"{rj.get('node.recv_timeout', 0)} == {plan['recv_timeouts']}")
-    check("hub generations == 2", ses.get("hub_generations") == 2,
-          ses.get("hub_generations"))
+          rj.get("node.recv_timeout", 0)
+          == plan["recv_timeouts"] + plan["f_timeouts"],
+          f"{rj.get('node.recv_timeout', 0)} == {plan['recv_timeouts']} + "
+          f"{plan['f_timeouts']}")
+    # (the D-phase hub-generation + node-set checks moved to the forum
+    #  census block below — the forum phases run BEFORE D5 aggregation)
     exp_nodes = {"df-alice", "df-bob", "df-cara", "df-erin", "df-frank"}
     if d2_ran:
         exp_nodes.add("df-mcp")
-    check("node set exact", set(ses["nodes"]) == exp_nodes,
-          sorted(ses["nodes"]))
+    # forum recovery pairs: the F-backlog drains (fb2 + fa2 each drain
+    # the 10 backlog frames; every backlog frame was sent by df-fa/df-fb)
+    f_recovery_pairs = plan["f_drain_frames"]
     check("latency accounting exact",
-          dl["paired"] == plan["live_pairs"] + plan["recovery_pairs"]
+          dl["paired"] == (plan["live_pairs"] + plan["recovery_pairs"]
+                           + f_recovery_pairs + plan["f_latency_pairs"])
           and dl["unmatched_sends"] == 0 and dl["redeliveries"] == 0
           and dl["negative_excluded"] == 0,
           f"paired={dl['paired']} unmatched={dl['unmatched_sends']} "
@@ -734,16 +1054,67 @@ def _phase_d5(out_dir, summary, d2_ran):
     pairs = stats["latency_pairs"]
     recovery = [p for p in pairs if is_recovery(p)]
     live = [p for p in pairs if not is_recovery(p)]
-    check("live pairs == deliveries", len(live) == plan["live_pairs"],
-          f"{len(live)} == {plan['live_pairs']}")
+    check("live pairs == deliveries",
+          len(live) == plan["live_pairs"] + plan["f_latency_pairs"],
+          f"{len(live)} == {plan['live_pairs']} + {plan['f_latency_pairs']}")
     check("recovery pairs == drain_frames",
-          len(recovery) == plan["recovery_pairs"],
-          f"{len(recovery)} == {plan['recovery_pairs']}")
+          len(recovery) == plan["recovery_pairs"] + f_recovery_pairs,
+          f"{len(recovery)} == {plan['recovery_pairs']} + "
+          f"{f_recovery_pairs}")
     live_lats = sorted(p["latency_s"] for p in live)
     rec_lats = sorted(p["latency_s"] for p in recovery)
     check("live deliveries fast (p95 < 30 s)",
           bool(live_lats) and agg._percentile(live_lats, 95) < 30,
           f"p95={agg._percentile(live_lats, 95)}")
+    # -- forum-phase census (issue #73): exact, asserted ------------------
+    fo = stats["forum"]
+    check("forum starts == plan", fo["starts"] == plan["forum_starts"],
+          f"{fo['starts']} == {plan['forum_starts']}")
+    check("forum stops == plan", fo["stops"] == plan["forum_stops"],
+          f"{fo['stops']} == {plan['forum_stops']}")
+    check("forum policy modes == plan",
+          fo["policy_events_by_mode"] == plan["forum_policy_modes"],
+          fo["policy_events_by_mode"])
+    check("forum sends == plan",
+          m["node_send"]["count"] == plan["node_send"] + plan["f_sends"],
+          f"{m['node_send']['count']} == "
+          f"{plan['node_send']} + {plan['f_sends']}")
+    check("forum deliveries == plan",
+          m["hub_publish"]["deliveries_total"]
+          == plan["deliveries"] + plan["f_deliveries"],
+          f"{m['hub_publish']['deliveries_total']} == "
+          f"{plan['deliveries']} + {plan['f_deliveries']}")
+    check("forum spool appends == plan",
+          sp["appends"] == plan["spool_appends"] + plan["f_spool_appends"],
+          f"{sp['appends']} == {plan['spool_appends']} + "
+          f"{plan['f_spool_appends']}")
+    # (the forum spool is a SEPARATE directory — its indices are their own
+    #  space; the aggregator's per-channel depth high-water is max(index)+1
+    #  across all files, so the D-phase check above already covers it)
+    check("forum drains == plan",
+          sp["drains"] == plan["drains"] + plan["f_spool_drains"],
+          f"{sp['drains']} == {plan['drains']} + {plan['f_spool_drains']}")
+    check("forum drain frames == plan",
+          sp["drain_frames"] == plan["drain_frames"] + plan["f_drain_frames"],
+          f"{sp['drain_frames']} == {plan['drain_frames']} + "
+          f"{plan['f_drain_frames']}")
+    # (the combined rejection census is asserted by "rejection reasons
+    #  exact" above — D3's 4 + F2's 2; the F2 contribution is replay +1
+    #  and unsigned +1)
+    check("forum recv timeouts == plan",
+          rj.get("node.recv_timeout", 0)
+          == plan["recv_timeouts"] + plan["f_timeouts"],
+          f"{rj.get('node.recv_timeout', 0)} == {plan['recv_timeouts']} + "
+          f"{plan['f_timeouts']}")
+    exp_nodes_f = exp_nodes | {"df-fa", "df-fb", "df-fc", "df-fb2",
+                               "df-fa2"}
+    check("node set exact (with forum)",
+          set(ses["nodes"]) == exp_nodes_f, sorted(ses["nodes"]))
+    check("hub generations == plan",
+          ses.get("hub_generations") == plan["hub_generations"] + 2,
+          f"{ses.get('hub_generations')} == {plan['hub_generations']} + 2 "
+          "(forum#1 + forum#2)")
+
     summary["d5"] = {
         "checks": checks,
         "all_green": all(c["ok"] for c in checks),
@@ -787,7 +1158,8 @@ def main():
                          "loopback TCP; ttlog JSONL attached to every "
                          "process via bench/stage1/ttproc.py"),
             "family": "qwen4 (ARCH-9 test scope)", "channel": CH,
-            "issue": "#72 — ROADMAP v3 Stage 3 agent-executable layer",
+            "issue": ("#72 + #73 — ROADMAP v3 Stage 3 agent-executable "
+                      "layer; forum-surface phases (issue #73)"),
         },
         "findings": [
             "F-259-1 (OC-4, FIXED this cycle): ottp-mcp could not attach "
@@ -801,6 +1173,15 @@ def main():
             "telemetry event; this run asserts the response directly (D3). "
             "A hub.bad_request_line event is a candidate for a later "
             "cycle if the owner wants the hub-side census complete.",
+            "F-316-1 (observation, NO code change): the hub does not "
+            "clean up subscriptions when a node's connection closes — "
+            "frames published after a subscriber's disconnect still count "
+            "as deliveries into the dead queue (F3 measures this: 2 "
+            "offline frames * 2 dead subscribers = 4 deliveries, no "
+            "latency pairs). A memory leak + a telemetry distortion; the "
+            "fix is a product change (subscription cleanup on "
+            "conn_close) — a candidate for a later cycle if the owner "
+            "wants it.",
             "Coverage limits (documented in RESULTS.md): banned "
             "rejections are in-process-only (no ban-complaint flow over "
             "the wire — proto/transport.py docstring); transport.bad_frame "
@@ -826,6 +1207,19 @@ def main():
 
     # -- D4: kill/restart/recovery (needs the live alice repl for the probe)
     _phase_d4(out_dir, spool, hub1, alice, bob, cara, summary, d2_ran)
+
+    # -- F1-F4: the FORUM product surface (issue #73) ---------------------
+    forum_spool = out_dir / "forum-spool"
+    cfg1 = _forum_config(out_dir, "forum1", spool_dir=str(forum_spool))
+    forum1, addrf = start_forum(cfg1, out_dir / "forum1.jsonl")
+    summary["f0"] = {"forum_addr": addrf, "forum_pid": forum1.pid,
+                     "spool_dir": str(forum_spool),
+                     "policy": "strict-by-default on registry channels"}
+    _phase("f0_forum_setup", addr=addrf)
+    fa, fb, fc = _phase_f1(out_dir, addrf, summary)
+    _phase_f2(out_dir, addrf, summary)
+    _phase_f3(out_dir, forum1, fa, fb, fc, summary)
+    _phase_f4(out_dir, summary, forum_spool)
 
     # -- D5: aggregate + cross-checks + summary
     _phase_d5(out_dir, summary, d2_ran)

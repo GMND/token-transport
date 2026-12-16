@@ -185,6 +185,10 @@ def aggregate(records):
     drains = 0
     drain_frames = 0
     drain_by_node = Counter()
+    forum_starts = 0
+    forum_stops = 0
+    policy_events = Counter()      # default_mode -> count
+    forum_channels = Counter()     # registry channel -> count
 
     for rec in records:
         ev = rec.get("event")
@@ -267,6 +271,14 @@ def aggregate(records):
             drains += 1
             drain_frames += int(rec.get("frames", 0))
             drain_by_node[rec.get("node_id")] += 1
+        elif ev == "forum.started":
+            forum_starts += 1
+        elif ev == "forum.stopped":
+            forum_stops += 1
+        elif ev == "forum.policy_applied":
+            policy_events[rec.get("default_mode")] += 1
+            for ch in rec.get("registry_channels") or []:
+                forum_channels[ch] += 1
 
     stats["census"]["by_event"] = dict(sorted(by_event.items()))
     stats["census"]["by_level"] = dict(sorted(by_level.items()))
@@ -409,6 +421,17 @@ def aggregate(records):
         reject_reasons.items(), key=lambda kv: str(kv[0])))
     stats["rejections"]["by_sender"] = dict(sorted(
         reject_senders.items(), key=lambda kv: str(kv[0])))
+    stats["forum"] = {
+        "starts": forum_starts,
+        "stops": forum_stops,
+        "policy_events_by_mode": dict(sorted(policy_events.items(),
+                                             key=lambda kv: str(kv[0]))),
+        "registry_channels_seen": dict(sorted(forum_channels.items(),
+                                              key=lambda kv: str(kv[0]))),
+        "note": ("forum.started/forum.stopped/forum.policy_applied census "
+                 "(forum-surface dogfooding, issue #73); zero on a run "
+                 "without forum processes"),
+    }
     stats["spool"] = {
         "appends": sum(spool_appends.values()),
         "by_channel": {str(k): v for k, v in sorted(
@@ -505,6 +528,14 @@ def render_report(stats):
     add(f"- depth high-water: {sp['depth_high_water']}")
     add(f"- drains: {sp['drains']} (frames={sp['drain_frames']}"
         f" by_node={sp['drain_by_node']})")
+    fo = stats.get("forum")
+    if fo and (fo["starts"] or fo["stops"] or fo["policy_events_by_mode"]):
+        add("")
+        add("## Forum surface")
+        add("")
+        add(f"- forum started {fo['starts']}x / stopped {fo['stops']}x")
+        add(f"- policy events by default_mode: {fo['policy_events_by_mode']}")
+        add(f"- registry channels seen: {fo['registry_channels_seen']}")
     return "\n".join(out)
 
 

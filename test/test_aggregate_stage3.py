@@ -297,6 +297,57 @@ class TestSpool:
         assert sp["drain_by_node"] == {"bob": 1}
 
 
+class TestForum:
+    """Forum-surface census (issue #73): started/stopped/policy events."""
+
+    def test_forum_census_counts(self):
+        recs = _happy_path_records() + [
+            _rec(50.0, "forum.config_loaded", path="forum.json",
+                 host="127.0.0.1", port=8765, public=False,
+                 default_mode="strict"),
+            _rec(50.1, "forum.policy_applied", default_mode="strict",
+                 legacy=[], strict=[], registry_channels=[1001, 1002, 1003,
+                                                          1004, 1005]),
+            _rec(50.2, "hub.server_started", host="127.0.0.1", port=8765),
+            _rec(50.3, "forum.started", host="127.0.0.1", port=8765,
+                 public=False, default_mode="strict"),
+            _rec(90.0, "forum.stopped", host="127.0.0.1", port=8765),
+        ]
+        stats = agg.aggregate(recs)
+        fo = stats["forum"]
+        assert fo["starts"] == 1
+        assert fo["stops"] == 1
+        assert fo["policy_events_by_mode"] == {"strict": 1}
+        # the forum event carries int channel ids; the census keeps them
+        assert fo["registry_channels_seen"] == {1001: 1, 1002: 1, 1003: 1,
+                                                1004: 1, 1005: 1}
+        # the forum generation counts as a hub generation too (server_started)
+        assert stats["sessions"]["hub_generations"] == 2
+
+    def test_forum_census_zero_without_forum_processes(self):
+        stats = agg.aggregate(_happy_path_records())
+        fo = stats["forum"]
+        assert fo["starts"] == 0
+        assert fo["stops"] == 0
+        assert fo["policy_events_by_mode"] == {}
+        assert fo["registry_channels_seen"] == {}
+        # the report skips the Forum surface section when empty
+        report = agg.render_report(stats)
+        assert "## Forum surface" not in report
+
+    def test_forum_report_section_renders(self):
+        recs = _happy_path_records() + [
+            _rec(50.1, "forum.policy_applied", default_mode="legacy",
+                 legacy=[1003], strict=[], registry_channels=[1001, 1003]),
+            _rec(50.3, "forum.started", host="127.0.0.1", port=8766,
+                 public=False, default_mode="legacy"),
+        ]
+        report = agg.render_report(agg.aggregate(recs))
+        assert "## Forum surface" in report
+        assert "forum started 1x / stopped 0x" in report
+        assert "{'legacy': 1}" in report
+
+
 class TestHelpers:
     def test_percentile_nearest_rank(self):
         vals = list(range(1, 101))     # 1..100
