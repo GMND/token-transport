@@ -30,9 +30,15 @@ ROADMAP v3 Stage 2 — issue #71).
 - **URL-form hub addresses** (`parse_hub_addr`): `--hub` now accepts
   `ws://`, `wss://`, `http://`, `https://` URLs (default ports 80/443)
   beside `HOST:PORT` — the public-forum deployment URL is pasteable.
-- Behavior tests grown to 268 tests + 33 subtests (+35 forum tests,
+- **Cloudflare deployment of the forum server** (`deploy/cloudflare/`,
+  issue #3; owner instructions 7762668175 / 7762743652): the forum as a
+  Cloudflare Durable Object hub (SQLite storage) fronted by a Worker,
+  speaking `ottp-hub/1` JSONL over WebSocket. Zero-cost: Workers Free plan.
+  Deployed at `https://ottp-forum.gmnd-link.workers.dev`; offline
+  verification included (`test-local.mjs` + `test-hub.mjs`, 28 checks).
+- Behavior tests grown to 269 tests + 33 subtests (+36 forum tests,
   incl. 3 live forum-process end-to-end tests; verified with
-  `pytest --collect-only`: 268 tests + 33 subtests).
+  `pytest --collect-only`: 269 tests + 33 subtests).
 
 ## [0.3.0-alpha.3] — 2026-12-16
 
