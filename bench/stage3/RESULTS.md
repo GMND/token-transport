@@ -299,3 +299,104 @@ stage tracker at `status:review` until the owner declares sufficient
 real-usage data. This addendum EXTENDS the agent-executable layer (the
 forum product surface is now dogfooded with telemetry); it does not move
 the gate.
+
+---
+
+# Cycle-319 addendum — fresh full dogfood run on the CENSUS CARRIER (issue #11; OD-CENSUS item 26)
+
+A fresh full Stage-3 dogfood run on the census carrier (`eea1731` + the
+plan update `eb3c43d`), re-measuring the delivery counts after the
+F-316-1 fix (`58538c0`, issue #74) and exercising the hub active-node
+census surface end-to-end on real processes (owner instruction
+7784316117 §2; item 26: "update the dogfood cross-checks to the new
+counts; keep the RESULTS.md provenance discipline"). This is
+re-measurement, NOT re-audit: the committed `01df1ce` evidence stays as
+point-in-time evidence at that commit; the numbers below move to the
+post-fix carrier.
+
+## Provenance of the committed evidence
+
+| | |
+|---|---|
+| Date (UTC) | 2026-12-16T22:24:18Z |
+| Commit measured | `eb3c43d` (the census-carrier plan update on top of `eea1731`; working tree identical at run time) |
+| Machine | Windows 11 (10.0.26300-SP0) — the development host |
+| Python | 3.13.13 (CPython) |
+| Tokenizer family / channel | qwen4 (pinned, registry-verified at every join — ARCH-9 test scope) / 1002 |
+| Topology | one host: 2 hub-process generations + 2 forum-process generations + 9 CLI node processes + 1 MCP server process + the orchestrator, all real subprocesses on loopback TCP, ttlog JSONL on every process |
+| Command | `python bench/stage3/dogfood.py` (total 22.823 s; telemetry span 22.214 s) |
+| Evidence set | `evidence/20261216-eb3c43d/` (16 JSONL inputs, 355 records, 0 malformed / 0 foreign lines; `stats.json` = the aggregation with per-input sha256; `run-summary.json` = phase results + the 30 cross-checks) |
+| Census report | every node of the run reported `version=0.3.0a4` / `build=c319-dogfood` (`OTTP_NODE_VERSION`/`OTTP_NODE_BUILD` pinned in the runner env; item 11) |
+
+Reproduce:
+
+```
+git checkout eb3c43d
+python -m pip install -e ".[test,mcp]"
+python bench/stage3/dogfood.py        # -> evidence/<UTC-date>-<short-sha>/ + prints the tables
+python bench/stage3/aggregate.py bench/stage3/evidence/<dir>   # re-aggregate any time
+```
+
+## Usage statistics (measured on the census carrier)
+
+| Metric | Value |
+|---|---|
+| Node sends | 33 (D 21 + F 12; 29 signed v0.2 + 4 legacy v0.1) |
+| Hub publishes | 33 (all spooled; 367 tokens; 3071 wire bytes) |
+| Deliveries total | **58** (D 42 + F 16) — was 62 at `01df1ce`; the 4 dead-queue deliveries are gone (F-316-1) |
+| Node recvs | 121 (live 58 + recovery 63; every recv pairs with a send) |
+| Latency pairs | 121 paired / 0 unmatched / 0 redeliveries / 0 negative |
+| Live delivery latency | n=58 p50 0.136 s / p95 1.673 s / max 1.763 s |
+| Spool recovery latency | n=63 p50 7.688 s / max 10.164 s (includes the restart + rejoin wait) |
+| Spool appends | 33 (21 main + 12 forum; separate spool dirs; depth high-water 21 in the main index space) |
+| Spool drains | 5 (mcp + erin + frank + fb2 + fa2), 63 frames, byte-exact FIFO, 0 duplicates |
+| Rejections | 6 (`bad_signature` 1, `replay` 2, `unregistered` 1, `unsigned` 2) |
+| Recv timeouts | 3 (D1 empty-recv, D2 empty-receive, F3 empty-recv probes) |
+| Hub generations | 4 (hub#1, hub#2, forum#1, forum#2) |
+| Node set | 11 nodes (df-alice/bob/cara/mcp/erin/frank + df-fa/fb/fc/fb2/fa2) |
+
+## The F-316-1 re-measurement (item 26 — the counts that moved)
+
+| Metric | `01df1ce` (pre-fix carrier) | `eb3c43d` (census carrier) |
+|---|---|---|
+| F3 dead-queue deliveries | 4 (2 offline frames × 2 dead subscribers) | **0** (the fix removed fb/fc's subscriptions on disconnect) |
+| Forum deliveries | 20 (F1 12 + F3 4 + F4 4) | **16** (F1 12 + F3 0 + F4 4) |
+| Deliveries total | 62 | **58** |
+| Live latency pairs | 58 (= 62 − 4 dead-queue) | **58** (= 58 — every delivery now pairs) |
+| Recovery pairs | 63 | 63 (unchanged) |
+| Paired total | 121 | 121 (unchanged) |
+
+The item-21/22 invariant is now exact by construction: `paired (121) ==
+deliveries_total (58) + drain_frames (63)` — a delivery counts ONLY at a
+live handoff to a receiver, and there are ZERO dead-queue deliveries. The
+F3 frames still spool (store-and-forward intact) and F4 still drains them
+byte-exact FIFO (8 frames × 2 fresh nodes, 0 duplicates).
+
+## Hub active-node census on real processes (items 8-12)
+
+The census telemetry of the run is exact and asserted (6 new D5
+cross-checks): joins `{1002: 11}`, leaves `7`, active high-water `4`
+(hub#1 with df-mcp), every node reported `version=0.3.0a4` /
+`build=c319-dogfood`. The 4 nodes WITHOUT a leave event are exactly the
+nodes of the HARD-killed generations (df-alice/bob/cara on hub#1; df-fa
+on forum#1) — a dead process logs nothing, and the census counts live
+nodes only. The control connections (D3/F2) never join, so they leave no
+census record.
+
+## Cross-checks (D5 — 30/30 GREEN)
+
+The runner re-aggregates the committed logs and asserts the census against
+the phase structure: the 24 Cycle-316 checks + 6 new checks (census
+joins/leaves per channel, active high-water, reported versions, the
+pinned build, and the item-21/22 zero-dead-queue invariant). The evidence
+is only written when every number reproduces exactly (the run dies loud
+otherwise). Machine-readable:
+`evidence/20261216-eb3c43d/run-summary.json` + `stats.json`.
+
+## Acceptance (unchanged)
+
+The stage acceptance stays OWNER-GATED (rule 2): issue #72 stays the
+stage tracker at `status:review` until the owner declares sufficient
+real-usage data. This addendum MOVES the evidence to the census carrier;
+it does not move the gate. The alpha.5 release decision stays the
+owner's (7785214463 §6.4).
