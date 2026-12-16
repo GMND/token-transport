@@ -164,3 +164,102 @@ census never invents coverage.
   sufficient real-usage data (rule 2 — `[OWNER]` never blocks).
 - **D3 paper revisit trigger** (proposal §7.3) is evaluated at the stage
   level, not by this run; Phase D stays FROZEN (OI-2).
+
+---
+
+# Cycle-316 addendum — FORUM-SURFACE dogfood run (issue #73)
+
+The Cycle-259 run above covered the Stage-0/1 infrastructure
+(`proto.transport` hubs). The forum server (`proto/forum.py`, Cycle-312)
+is the alpha PRODUCT surface the owner installs and tests (alpha.4) —
+this addendum records the first dogfood run of THAT surface: real
+`python -m proto.forum` processes under the ttproc wrapper, real CLI
+repls, the forum's own strict-by-default policy, the wire rejection
+gates, store-and-forward offline frames, a mid-session HARD kill, and a
+restart recovery over the SAME spool with the legacy-policy forum#2
+(the config-driven two-mode shape: same binary, different config).
+
+## Provenance of the committed evidence
+
+| | |
+|---|---|
+| Date (UTC) | 2026-12-16T19:35:42Z |
+| Commit measured | `01df1ce` (forum phases + census; `21bab55` = the cosmetic note fix, no behavior change) |
+| Machine | Windows 11 (10.0.26300-SP0) — the development host |
+| Python | 3.13.13 (CPython) |
+| Tokenizer family / channel | qwen4 (pinned, registry-verified at every join — ARCH-9 test scope) / 1002 |
+| Topology | one host: 2 forum-process generations + 5 CLI node processes (forum#1) + 2 CLI node processes (forum#2) + the D-phase hub/CLI/MCP processes, all real subprocesses on loopback TCP, ttlog JSONL on every process |
+| Command | `python bench/stage3/dogfood.py` (total 11.758 s) |
+| Evidence set | `evidence/20261216-01df1ce/` (16 JSONL inputs, 318 records, 0 malformed / 0 foreign lines; `stats.json` = the aggregation with per-input sha256; `run-summary.json` = phase results + the 24 cross-checks) |
+
+Reproduce:
+
+```
+git checkout 01df1ce
+python -m pip install -e ".[test,mcp]"
+python bench/stage3/dogfood.py        # -> evidence/<UTC-date>-<short-sha>/ + prints the tables
+python bench/stage3/aggregate.py bench/stage3/evidence/<dir>   # re-aggregate any time
+```
+
+## Forum phase map (F0-F4 + the D5 census)
+
+| Phase | Processes | What it does |
+|---|---|---|
+| F0 | forum#1 (`python -m proto.forum --config forum1.json`, spool dir) | the forum applies its OWN policy: strict-by-default on all 5 registry family channels (no control setup) |
+| F1 | CLI repls `df-fa` ↔ `df-fb` ↔ `df-fc` (real `python -m proto.cli --hub`) | 3-node conversation on the forum surface: 4 + 2 signed frames, fan-out to both peers per send (12 deliveries), every drain byte-exact (tokens + wire sizes), 0 duplicates |
+| F2 | control connection | the forum's strict gates on the wire: a replayed frame (stale seq → `replay`) + an unsigned frame (`unsigned`), each raised forum-side AND logged `hub.publish_rejected` |
+| F3 | forum#1 HARD-killed mid-session | fa's 2 frames spool with no live subscribers (store-and-forward while the forum lives); a timeout probe (exit 4); then the kill — fa's next send fails loud (TransportError envelope — the B3-(a) contract) |
+| F4 | forum#2 (NEW process, SAME spool dir, LEGACY policy) + CLI `df-fb2`/`df-fa2` | fb2's join drains the full 8-frame backlog byte-exact FIFO (0 duplicates); fa2's rejoin drains the SAME backlog (fresh cursor — `pending_for` excludes only the drainer's own frames); then a live 2+2 exchange over forum#2 (legacy wire — v0.1 unsigned frames accepted, the §10 compatibility window) |
+| D5 | — | `aggregate.py` over the whole evidence set → `stats.json`; 24 cross-checks of census vs phase structure; `run-summary.json` |
+
+## Forum-surface usage statistics (the measured additions)
+
+| Metric | Value |
+|---|---|
+| Forum generations | 2 (forum#1 strict-by-default; forum#2 legacy — same binary, different config) |
+| Forum sends (F1+F3+F4) | 12 (fa 6 + fb 2 + fa2 2 + fb2 2) |
+| Forum deliveries | 20 (F1 12 + F3 dead-queue 4 + F4 4) |
+| Forum spool appends | 12 (separate spool dir; depth high-water 12 in its own index space) |
+| Forum drains | 2 (fb2 + fa2 join-drains), 16 frames total, byte-exact FIFO, 0 duplicates |
+| Forum rejections (F2) | 2 (`replay` 1 + `unsigned` 1 — the forum's strict gates on the wire) |
+| Forum timeouts (F3) | 1 (empty-recv probe → exit 4) |
+| Node set (forum) | df-fa, df-fb, df-fc, df-fb2, df-fa2 (5 new nodes; 11 total across the run) |
+
+### Latency (the full-run pairing, forum included)
+
+| Window | n | min | p50 | mean | p90 | p95 | max |
+|---|---|---|---|---|---|---|---|
+| **Live delivery** (pump, subscribed receivers) | 58 | 0.000 | **0.032** | 0.174 | 0.529 | 0.568 | 0.596 |
+| **Spool recovery** (backlog drained at join) | 63 | 1.144 | **3.495** | 3.450 | 5.531 | 5.558 | 5.573 |
+
+Accounting is exact: paired 121 = live 58 (= `deliveries_total` minus the
+4 dead-queue deliveries that reach no CLI) + recovery 63 (= `drain_frames`);
+unmatched sends 0; redeliveries 0; negative-latency anomalies 0.
+
+### Cross-checks (D5 — 24/24 GREEN)
+
+The runner re-aggregates the committed logs and asserts the census against
+the phase structure (the D-phase checks + the forum-phase checks); the
+evidence is only written when every number reproduces exactly (the run
+dies loud otherwise). Machine-readable:
+`evidence/20261216-01df1ce/run-summary.json` + `stats.json`.
+
+## Finding F-316-1 (observation, NO code change)
+
+The hub does not clean up subscriptions when a node's connection closes:
+frames published after a subscriber's disconnect still count as deliveries
+into the dead queue. F3 measures this exactly — fa's 2 offline frames
+deliver to fb's + fc's dead queues (4 deliveries, no `node.recv`, no
+latency pair). It is a memory leak + a telemetry distortion, not a
+correctness bug (the frames are spooled; a rejoining node drains them).
+The fix is a product change (subscription cleanup on `conn_close`) — a
+candidate for a later cycle if the owner wants it. Recorded here per the
+OC-4 protocol-debugging discipline (findings against real behavior).
+
+## Acceptance (unchanged)
+
+The stage acceptance stays OWNER-GATED (rule 2): issue #72 stays the
+stage tracker at `status:review` until the owner declares sufficient
+real-usage data. This addendum EXTENDS the agent-executable layer (the
+forum product surface is now dogfooded with telemetry); it does not move
+the gate.

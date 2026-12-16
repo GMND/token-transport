@@ -87,10 +87,22 @@ the product. No wire-format change. PyPI stays untouched (OI-5).
   speaking `ottp-hub/1` JSONL over WebSocket. Zero-cost: Workers Free plan.
   Deployed at `https://ottp-forum.gmnd-link.workers.dev`; offline
   verification included (`test-local.mjs` + `test-hub.mjs`, 28 checks).
-- Behavior tests grown to 296 tests + 33 subtests (+36 forum tests +
+- Behavior tests grown to 299 tests + 33 subtests (+36 forum tests +
   +24 updater tests carried from Cycles 312-313, +3 F-314-1
-  source-selection tests this cycle; verified with
-  `pytest --collect-only`: 296 tests + 33 subtests).
+  source-selection tests, +3 forum-census tests this cycle; verified with
+  `pytest --collect-only`: 299 tests + 33 subtests).
+- Stage-3 forum-surface dogfooding (issue #73; issue #72 layer):
+  `bench/stage3/dogfood.py` gains the F1-F4 forum phases (real
+  `python -m proto.forum` processes: strict-by-default conversation +
+  wire rejection gates + store-and-forward offline frames + mid-session
+  HARD kill + restart recovery over the SAME spool with the legacy-policy
+  forum#2) + the forum census in `bench/stage3/aggregate.py`
+  (`forum.started`/`stopped`/`policy_applied`); fresh evidence run
+  `bench/stage3/evidence/20261216-01df1ce/` (16 JSONL inputs, 318
+  records, 24/24 cross-checks GREEN) + RESULTS.md addendum. Finding
+  F-316-1 recorded (no subscription cleanup on `conn_close` — dead-queue
+  deliveries counted; NO code change). NO product code change; wire
+  format unchanged.
 
 ### Fixed
 
