@@ -442,6 +442,23 @@ class TestCliSurface:
             with pytest.raises(ValueError):
                 parse_hub_addr(bad)
 
+    def test_parse_hub_addr_url_forms(self):
+        """URL forms parse to (host, port): the deployment URL is pasteable.
+
+        Issue #3 turnkey setup: a public-forum URL (wss://HOST, optionally
+        with a port) must work with --hub unchanged. Default ports: 443
+        for wss/https, 80 for ws/http. Trailing slashes are stripped.
+        """
+        assert parse_hub_addr("wss://ottp.example:8765") == ("ottp.example", 8765)
+        assert parse_hub_addr("wss://ottp.example") == ("ottp.example", 443)
+        assert parse_hub_addr("https://ottp.example") == ("ottp.example", 443)
+        assert parse_hub_addr("http://ottp.example:8080") == ("ottp.example", 8080)
+        assert parse_hub_addr("ws://127.0.0.1:9000/") == ("127.0.0.1", 9000)
+        assert parse_hub_addr("HTTPS://OTTP.EXAMPLE") == ("OTTP.EXAMPLE", 443)
+        for bad in ("wss://", "ws://", "https://", "http://"):
+            with pytest.raises(ValueError):
+                parse_hub_addr(bad)
+
     def test_unreachable_hub_exits_protocol(self):
         """Nothing listening on the port -> exit 3 + a clear stderr line."""
         proc = self._run("--hub", "127.0.0.1:1", "run", "status")

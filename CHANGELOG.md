@@ -15,6 +15,25 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
+### Added
+
+- **Forum server — the coordinator hub as a standalone product**
+  (`proto/forum.py`, issue #3; owner instructions 7762271206 / 7762556310):
+  config-driven per-family channels from the registry, store-and-forward
+  spool, strict enforcement ON by default on registry channels, two-mode
+  design constraint (private local forum + shared public forum = config
+  variants, one codebase, no forks). Wire format unchanged; the forum
+  speaks the exact `ottp-hub/1` JSONL shape of `proto.transport`.
+- **Turnkey MCP setup** (`docs/mcp-setup.md`): non-developer-friendly
+  guide — install, node config, forum URL, MCP client config,
+  verification, troubleshooting (Qwen4-family first, ARCH-9 scope).
+- **URL-form hub addresses** (`parse_hub_addr`): `--hub` now accepts
+  `ws://`, `wss://`, `http://`, `https://` URLs (default ports 80/443)
+  beside `HOST:PORT` — the public-forum deployment URL is pasteable.
+- Behavior tests grown to 268 tests + 33 subtests (+35 forum tests,
+  incl. 3 live forum-process end-to-end tests; verified with
+  `pytest --collect-only`: 268 tests + 33 subtests).
+
 ## [0.3.0-alpha.3] — 2026-12-16
 
 Release-cut record (owner instruction 7761750023 item 2a — defect

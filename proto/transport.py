@@ -103,21 +103,46 @@ class TransportError(RuntimeError):
 
 
 def parse_hub_addr(addr: str) -> tuple:
-    """Split a "HOST:PORT" string into (host, port); ValueError on bad shape.
+    """Split a hub address into (host, port); ValueError on bad shape.
 
-    The port splits off at the LAST colon (an IPv6 literal may contain
-    colons); the port must be an integer 0-65535 and the host non-empty.
+    Accepts "HOST:PORT" and a URL form ("ws://HOST:PORT", "wss://HOST",
+    "http://HOST:PORT", "https://HOST") — the public-forum deployment
+    URL is pasteable (issue #3 turnkey setup). The port splits off at
+    the LAST colon (an IPv6 literal may contain colons); a URL without
+    an explicit port uses 80 (http) or 443 (https/wss). The port must
+    be an integer 0-65535 and the host non-empty.
     """
     text = str(addr).strip()
-    host, sep, port_s = text.rpartition(":")
-    if not sep or not host or not port_s:
-        raise ValueError(
-            f"hub address {addr!r} must be HOST:PORT (e.g. 127.0.0.1:8765)")
-    try:
-        port = int(port_s)
-    except ValueError:
-        raise ValueError(
-            f"hub address {addr!r}: port {port_s!r} is not a number") from None
+    scheme = None
+    low = text.lower()
+    for prefix, default_port in (("wss://", 443), ("ws://", 80),
+                                 ("https://", 443), ("http://", 80)):
+        if low.startswith(prefix):
+            scheme = prefix
+            text = text[len(prefix):]
+            break
+    if scheme is not None:
+        text = text.rstrip("/")
+        host, sep, port_s = text.rpartition(":")
+        if sep and port_s.isdigit() and host:
+            port = int(port_s)
+        else:
+            host, port_s = text, ""
+            port = 443 if scheme in ("wss://", "https://") else 80
+        if not host:
+            raise ValueError(f"hub address {addr!r} has no host")
+    else:
+        host, sep, port_s = text.rpartition(":")
+        if not sep or not host or not port_s:
+            raise ValueError(
+                f"hub address {addr!r} must be HOST:PORT "
+                "(e.g. 127.0.0.1:8765) or a URL "
+                "(e.g. wss://ottp.example:8765)")
+        try:
+            port = int(port_s)
+        except ValueError:
+            raise ValueError(
+                f"hub address {addr!r}: port {port_s!r} is not a number") from None
     if not 0 <= port <= 65535:
         raise ValueError(f"hub address {addr!r}: port out of range (0-65535)")
     return host, port
