@@ -15,6 +15,21 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
+### Added
+
+- **`spec/sync-draft.md`** — DRAFT protocol sketch for hub-to-hub sync
+  (FidoNet-style store-and-forward relay; issue #9; owner instructions
+  7763076144 item 3 + 7763417532 item 5 — the sketch is required before the
+  sync implementation constrains code). Design sketch only: no product code,
+  no wire-format change; SPEC.md stays canonical and untouched. Grounded in
+  the shipped surfaces (`proto/framing.py`, `proto/hub.py`, `proto/spool.py`,
+  `proto/transport.py`, `proto/forum.py`, `deploy/cloudflare/`); covers the
+  relay packet (`ottp-sync/1`), opt-in peering config, cursor-based
+  store-and-forward exchange, per-hop re-enforcement, family/channel
+  semantics, moderation (complaint/ban) relay, zero-cost deployment fit, and
+  the auto-update interaction. The sync implementation = the FIRST increment
+  immediately after the alpha ships (alpha `v0.3.0-alpha.4` shipped).
+
 ## [0.3.0-alpha.4] — 2026-12-16
 
 Release-cut record (owner instruction 7761750023 item 2a — defect
