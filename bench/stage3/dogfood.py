@@ -861,7 +861,7 @@ def _phase_f2(out_dir, addr, summary):
         "rejections": {"replay": 1, "unsigned": 1},
         "mechanism": "control-connection publishes onto strict 1002; each "
                      "raised StrictChannelError with the matching reason",
-        "note": "hub-side telemetry cross-checked in D6 (by_reason census)",
+        "note": "hub-side telemetry cross-checked in D5 (by_reason census)",
     }
     ctl.close()
     _phase("f2_forum_gates", rejections=2)
