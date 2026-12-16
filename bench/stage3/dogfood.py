@@ -140,10 +140,27 @@ D2_SENDS = 4 if MSG_MCP else 0
 D4_LIVE = 4                       # erin 2 + frank 2
 BACKLOG = D1_SENDS + D2_SENDS     # spooled on hub#1, drained after restart
 
+#: Census report pinned for the run (owner instruction 7784316117 §2):
+#: every CLI node of the run reports this version/build at join time, so
+#: the fresh evidence carries the census surface end-to-end (items 11-12;
+#: the aggregator cross-check asserts the reported version). The version
+#: of record stays the fallback for a node that overrides nothing.
+NODE_VERSION = "0.3.0a4"
+NODE_BUILD = "c319-dogfood"
+
 
 def _env():
-    """Subprocess env with UTF-8 stdio pinned (Windows consistency)."""
-    return {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    """Subprocess env with UTF-8 stdio pinned (Windows consistency).
+
+    The census report (NODE_VERSION/NODE_BUILD) rides in the environment
+    of every spawned process, so the hub-side census records a real
+    version for every node of the run (item 11). The item-12 "old node"
+    shape (OTTP_NODE_VERSION=none -> unknown) stays covered by the
+    dedicated transport tests, not by this run.
+    """
+    return {**os.environ, "PYTHONIOENCODING": "utf-8",
+            "OTTP_NODE_VERSION": NODE_VERSION,
+            "OTTP_NODE_BUILD": NODE_BUILD}
 
 
 def _git_sha():
@@ -437,11 +454,13 @@ def _plan(d2_ran):
     f1_deliveries = F1_SENDS * 2
     # F2: rejection probes only (replay + unsigned) — 0 deliveries.
     f2_deliveries = 0
-    # F3: fa sends 2 frames. fb/fc are STOPPED (CLI processes ended) but
-    # the hub keeps their subscriptions (no disconnect cleanup — a known
-    # B3-(a) limitation), so the frames deliver to the dead queues and
-    # count as deliveries: 2 frames * 2 dead subscribers = 4.
-    f3_dead_deliveries = len(MSG_F4) * 2
+    # F3: fa sends 2 frames. fb/fc are STOPPED (CLI processes ended) and
+    # the F-316-1 fix (issue #74, Hub.leave on conn_close) has REMOVED
+    # their subscriptions — the frames spool with NO live subscribers and
+    # count ZERO deliveries (before the fix they landed in 4 dead queues;
+    # item 26 re-measurement moves this number to 0). The frames stay in
+    # the spool — F4 drains them (f_drain_frames below).
+    f3_dead_deliveries = 0
     # F4: fb2's join drains the whole F-backlog (F_BACKLOG frames — every
     # frame is from fa/fb, none from fb2); fa2's rejoin drains the SAME
     # backlog (fa2 is a DIFFERENT node id — pending_for only excludes the
@@ -470,9 +489,10 @@ def _plan(d2_ran):
         "f_sends": F1_SENDS + len(MSG_F4) + F4_LIVE,   # 6 + 2 + 4 = 12
         "f_deliveries": (f1_deliveries + f2_deliveries
                          + f3_dead_deliveries + f4_deliveries),
-        # forum deliveries that produce latency pairs (the F3 dead-queue
-        # deliveries never reach a CLI -> no node.recv -> no pair)
-        "f_latency_pairs": f1_deliveries + f4_deliveries,
+        # every delivery reaches a live CLI -> produces a latency pair
+        # (post-F-316-1 there are no dead-queue deliveries left to miss)
+        "f_latency_pairs": f1_deliveries + f2_deliveries
+                         + f3_dead_deliveries + f4_deliveries,
         "f_spool_appends": F1_SENDS + len(MSG_F4) + F4_LIVE,   # 12
         "f_spool_drains": 2,        # fb2 join + fa2 rejoin
         "f_drain_frames": f4_drain_frames,
@@ -480,6 +500,21 @@ def _plan(d2_ran):
         "f_rejections": 2,          # F2: replay + unsigned on strict 1002
         # forum node recv: fa 2 + fb 4 + fc 6 + fb2 10 + fa2 10 = 32
         "f_recvs": 32,
+        # -- hub active-node census (owner instruction 7784316117 §2) ----
+        # Exact by phase structure: every join of the run, every clean
+        # disconnect, the live-node high-water, and the version/build the
+        # CLI nodes report (NODE_VERSION/NODE_BUILD pinned in _env()).
+        # The control connections (D3/F2) never join -> they leave no
+        # census record. A HARD-killed hub (hub#1, forum#1) takes its
+        # live nodes' subscriptions with it — those nodes get NO leave
+        # event (alice/bob/cara on hub#1; fa on forum#1): the census
+        # counts live nodes only, and a dead process logs nothing.
+        "census_joins": {str(CH): 11},       # hub#1 4 + hub#2 2 + forum#1 3 + forum#2 2
+        "census_leaves": 7,                  # 11 joins - the 4 killed-generation nodes
+        "census_active_high_water": {str(CH): 4},   # hub#1 with df-mcp
+        "census_version": NODE_VERSION,
+        "census_build": NODE_BUILD,
+        "census_reported_nodes": 11,         # every join logged a version
     }
 
 
@@ -1114,6 +1149,37 @@ def _phase_d5(out_dir, summary, d2_ran):
           ses.get("hub_generations") == plan["hub_generations"] + 2,
           f"{ses.get('hub_generations')} == {plan['hub_generations']} + 2 "
           "(forum#1 + forum#2)")
+    # -- hub active-node census (owner instruction 7784316117 §2; item 26
+    #    re-measurement): the census telemetry of the run is exact too ----
+    nc = stats["node_census"]
+    check("census joins == plan",
+          nc["joins_by_channel"] == plan["census_joins"],
+          f"{nc['joins_by_channel']} == {plan['census_joins']}")
+    check("census leaves == plan",
+          nc["leaves"] == plan["census_leaves"],
+          f"{nc['leaves']} == {plan['census_leaves']} "
+          "(11 joins - the 4 nodes of the HARD-killed generations)")
+    check("census active high-water == plan",
+          nc["active_high_water"] == plan["census_active_high_water"],
+          f"{nc['active_high_water']} == "
+          f"{plan['census_active_high_water']}")
+    check("census versions exact",
+          nc["versions_reported"] == {plan["census_version"]: 11},
+          nc["versions_reported"])
+    check("census every node reported the pinned build",
+          all(info["build"] == plan["census_build"]
+              for info in nc["nodes"].values()),
+          sorted({info["build"] for info in nc["nodes"].values()}))
+    # item 21/22 invariant: a delivery counts ONLY at a live handoff —
+    # every delivery of the run produced a node.recv (a latency pair), so
+    # paired == deliveries_total + drain_frames and there are ZERO
+    # dead-queue deliveries (pre-F-316-1 the F3 shape added 4).
+    check("zero dead-queue deliveries (item 21/22)",
+          dl["paired"] == m["hub_publish"]["deliveries_total"]
+          + sp["drain_frames"],
+          f"paired={dl['paired']} == deliveries "
+          f"{m['hub_publish']['deliveries_total']} + drain_frames "
+          f"{sp['drain_frames']}")
 
     summary["d5"] = {
         "checks": checks,
