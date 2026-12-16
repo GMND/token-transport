@@ -30,6 +30,24 @@ ROADMAP v3 Stage 2 — issue #71).
   the auto-update interaction. The sync implementation = the FIRST increment
   immediately after the alpha ships (alpha `v0.3.0-alpha.4` shipped).
 
+- **Hub active-node census** (issue #10; owner instruction 7784316117
+  section 2, items 7-15): the hub now tracks the live nodes per channel and
+  the version + build each node reported at join time. `Hub.join` takes two
+  optional census fields (`node_version`, `build_id`); `Hub.census()` and
+  `Hub.node_info()` read them; the hub `status` snapshot and the forum
+  `snapshot()` expose a `census` key; `HubClient.census()` reads it over the
+  transport; `tt_mcp` `status` reports it. Telemetry: `hub.node_join`,
+  `hub.node_leave` (with the active count), `hub.census` after a leave, and
+  an `active` count on `hub.publish`; `bench/stage3/aggregate.py` censuses
+  the join/leave events per channel with the reported versions. Nodes report
+  their version from `OTTP_NODE_VERSION` (or `OTTP_NODE_BUILD` for the build
+  id); `OTTP_NODE_VERSION=none` is the explicit "report nothing" switch. An
+  old node stays joinable and is recorded as `unknown` (item 12).
+  COMPATIBLE extension: `PROTOCOL` stays 1 and the frame wire bytes are
+  unchanged (item 24). Tests: 19 new behavior tests (10 forum/census + 3
+  transport + 3 aggregator + 3 version-of-record; the suite grew to 322
+  tests + 33 subtests, verified with `pytest --collect-only`).
+
 ### Fixed
 
 - **F-316-1 — dead-queue deliveries after a node disconnects** (issue #74;
@@ -50,6 +68,18 @@ ROADMAP v3 Stage 2 — issue #71).
   deliveries for the left node); the MCP hub-flag test updated to the
   live-only snapshot expectation. Suite grown to 303 tests + 33 subtests
   (verified with `pytest --collect-only`).
+
+- **OT-2 — stale version reported by the MCP server and the auto-update
+  check** (owner joint-test report 7785214463 section 5 item 1;
+  `proto/updater.py`): `installed_version()` read the distribution metadata,
+  so a dev checkout reported the historical `0.2.0` constant while the
+  package version is `0.3.0a4`. The version of record is now
+  `pyproject.toml` (Scheme A — the single source every release bumps):
+  `package_version()` reads it, `installed_version()` delegates to it, and
+  the hub census reports the same number (via `proto.node.resolve_node_version`).
+  The historical `proto.__version__` / `tt_mcp.__version__` constants stay
+  `0.2.0` by design (documented metadata, not the release version).
+  Test: `test_version_of_record_is_pyproject_not_the_metadata_constant`.
 
 ## [0.3.0-alpha.4] — 2026-12-16
 

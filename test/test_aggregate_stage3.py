@@ -348,6 +348,58 @@ class TestForum:
         assert "{'legacy': 1}" in report
 
 
+class TestNodeCensusAggregation:
+    """Node-census aggregation (owner instruction 7784316117 §2, items 8-10).
+
+    The aggregator censuses ``hub.node_join`` / ``hub.node_leave`` records:
+    joins and leaves per channel, the active-count high-water, and the
+    version/build every node reported (``unknown`` = the node reported
+    neither — an old node stays joinable).
+    """
+
+    CENSUS_RECORDS = [
+        _rec(0.0, "hub.node_join", channel=1002, node_id="n1",
+             version="0.3.0a4", build="b1", active=1),
+        _rec(0.1, "hub.node_join", channel=1002, node_id="n2",
+             version="unknown", build="unknown", active=2),
+        _rec(0.2, "hub.node_join", channel=1001, node_id="n3",
+             version="0.3.0a3", build="b0", active=1),
+        _rec(5.0, "hub.node_leave", channel=1002, node_id="n2", active=1),
+    ]
+
+    def test_census_counts_joins_leaves_and_versions(self):
+        stats = agg.aggregate(self.CENSUS_RECORDS)
+        nc = stats["node_census"]
+        assert nc["joins"] == 3
+        assert nc["joins_by_channel"] == {"1001": 1, "1002": 2}
+        assert nc["leaves"] == 1
+        assert nc["leaves_by_channel"] == {"1002": 1}
+        assert nc["active_high_water"] == {"1001": 1, "1002": 2}
+        assert nc["versions_reported"] == {"0.3.0a3": 1, "0.3.0a4": 1,
+                                           "unknown": 1}
+        assert nc["nodes"]["n2"]["version"] == "unknown"
+        assert nc["nodes"]["n1"]["build"] == "b1"
+        assert nc["nodes"]["n3"]["channel"] == 1001
+
+    def test_census_zero_without_census_events(self):
+        stats = agg.aggregate(_happy_path_records())
+        nc = stats["node_census"]
+        assert nc["joins"] == 0
+        assert nc["leaves"] == 0
+        assert nc["joins_by_channel"] == {}
+        assert nc["nodes"] == {}
+        # the report skips the census section when the run has none
+        assert "## Node census" not in agg.render_report(stats)
+
+    def test_census_report_section_renders(self):
+        report = agg.render_report(agg.aggregate(self.CENSUS_RECORDS))
+        assert "## Node census (hub active-node census)" in report
+        assert "node joins: 3" in report
+        assert "node leaves: 1" in report
+        assert "version=0.3.0a4" in report
+        assert "version=unknown" in report
+
+
 class TestHelpers:
     def test_percentile_nearest_rank(self):
         vals = list(range(1, 101))     # 1..100

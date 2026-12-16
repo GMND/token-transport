@@ -266,6 +266,32 @@ the F3 shape. The Cloudflare Worker deployment is structurally immune
 (subscriptions ride live WebSocket attachments; a closed socket leaves
 `getWebSockets()`).
 
+## Node census (owner instruction 7784316117 section 2 — issue #10)
+
+The hub now records the active nodes per channel together with the version
+and build each node reported at join time, and it exposes that census in the
+forum status output and in the ttlog telemetry (items 8-10). A node reports
+through `OTTP_NODE_VERSION` / `OTTP_NODE_BUILD`; `OTTP_NODE_VERSION=none`
+switches the report off and the hub records `unknown` (item 12 — an old node
+stays joinable). The extension is compatible: `PROTOCOL` stays 1 and the
+frame wire bytes are unchanged (item 24).
+
+Measured behavior tests (19 new; suite 303 -> **322 tests + 33 subtests**,
+`pytest --collect-only` verified; full suite green; `ruff check` clean):
+
+| Surface | What the test pins |
+|---|---|
+| in-process `Hub` | version + build recorded per live node; a short (3-arg) join still works and reports `unknown`; leave drops the node; a rejoin re-registers; a stale cleanup never drops the current entry (the F-316-1 identity guard covers the census record too) |
+| forum over real sockets | the census counts LIVE nodes only — a disconnect removes the node; the forum `snapshot()` and the hub `status` response both carry the census; `hub.node_join` / `hub.node_leave` land in ttlog with the reported version/build |
+| hub transport over real CLI processes | a real CLI node reports its version + build in the hub census; a node with the `none` switch joins and reports `unknown`; a CLI process that exits leaves the census |
+| node resolvers | `OTTP_NODE_VERSION` wins; the tree's version of record is the fallback; `none` and a missing version of record both yield `unknown` |
+| aggregator | `hub.node_join` / `hub.node_leave` census per channel, the active-count high-water, and the reported versions; the report section renders only when the run has census events |
+
+The census is a measurement surface, not a policy surface: it changes no
+routing, no gate, and no counter that the delivery statistics depend on.
+`Hub.publish` keeps its counting semantics; the new `active` field on
+`hub.publish` is additive telemetry.
+
 ## Acceptance (unchanged)
 
 The stage acceptance stays OWNER-GATED (rule 2): issue #72 stays the

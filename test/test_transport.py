@@ -55,7 +55,7 @@ CLI_TIMEOUT = 180  # generous: a CLI join loads the 13 MB qwen4 tokenizer
 
 # -- process helpers (real subprocesses, nothing stubbed) ----------------------
 
-def start_hub(spool_dir=None):
+def start_hub(spool_dir=None, env_over=None):
     """Start a real hub process; return (proc, "HOST:PORT") after ready."""
     args = [sys.executable, "-m", "proto.transport", "--port", "0"]
     if spool_dir is not None:
@@ -63,7 +63,7 @@ def start_hub(spool_dir=None):
     proc = subprocess.Popen(
         args, cwd=str(REPO), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env_over or {})},
     )
     line = proc.stdout.readline()
     if not line.startswith(READY_PREFIX):
@@ -97,13 +97,14 @@ def node_config(tmp_path, node_id):
     return str(path).replace("\\", "/")
 
 
-def run_cli_remote(hub_addr, commands, timeout=CLI_TIMEOUT):
+def run_cli_remote(hub_addr, commands, timeout=CLI_TIMEOUT, env_over=None):
     """Run ONE real CLI process in run mode; return (proc, envelopes)."""
     proc = subprocess.run(
         [sys.executable, "-m", "proto.cli", "--hub", hub_addr, "run",
          *commands],
         capture_output=True, text=True, encoding="utf-8", cwd=str(REPO),
-        timeout=timeout, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        timeout=timeout,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env_over or {})},
     )
     lines = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
     return proc, lines
@@ -120,14 +121,15 @@ def envelope_for(lines, cmd):
 class CliRepl:
     """One real CLI process in repl mode (piped stdin/stdout, JSONL)."""
 
-    def __init__(self, hub_addr):
+    def __init__(self, hub_addr, env_over=None):
         """Spawn the CLI against hub_addr; start the stdout reader thread."""
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "proto.cli", "--hub", hub_addr],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding="utf-8",
             cwd=str(REPO),
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                 **(env_over or {})},
         )
         self._lines = queue.Queue()
         self._reader = threading.Thread(target=self._pump_stdout, daemon=True)
@@ -299,6 +301,93 @@ class TestCliExchange:
                 encode_frame(1002, "cli-alice", 1, ids))
         finally:
             stop_hub(hub2)
+
+
+class TestNodeCensusOverTheWire:
+    """Active-node census over the hub transport (instruction 7784316117 §2).
+
+    Real hub process + real CLI processes: the node reports its version and
+    build at join time (item 11), an old node that reports nothing stays
+    joinable and lands as ``unknown`` (item 12), and the census rides the
+    hub ``status`` snapshot (item 10).
+    """
+
+    VERSION = "0.3.0a4-census"
+    BUILD = "c318test"
+
+    def test_cli_node_reports_version_and_build_in_the_census(
+            self, qwen4, tmp_path):
+        """A reporting node appears in the hub census with its report."""
+        alice_cfg = node_config(tmp_path, "census-alice")
+        env = {"OTTP_NODE_VERSION": self.VERSION, "OTTP_NODE_BUILD": self.BUILD}
+        hub_proc, addr = start_hub(spool_dir=tmp_path / "spool")
+        cli = CliRepl(addr, env_over=env)
+        try:
+            cli.command(f"join {alice_cfg}")
+            assert cli.expect("join")["ok"]
+            with HubClient.connect(*parse_hub_addr(addr)) as client:
+                rec = client.census()[1002]
+                assert rec["count"] == 1
+                node = rec["nodes"][0]
+                assert node["node_id"] == "census-alice"
+                assert node["version"] == self.VERSION
+                assert node["build"] == self.BUILD
+        finally:
+            cli.command("exit")
+            try:
+                cli.proc.wait(timeout=CLI_TIMEOUT)
+            except Exception:
+                cli.proc.kill()
+            stop_hub(hub_proc)
+
+    def test_old_cli_node_stays_joinable_and_reports_unknown(
+            self, qwen4, tmp_path):
+        """Item 12: a node with no report still joins; census says unknown."""
+        bob_cfg = node_config(tmp_path, "census-bob")
+        hub_proc, addr = start_hub(spool_dir=tmp_path / "spool")
+        # "none" = the item-12 switch: this node reports neither field
+        env = {"OTTP_NODE_VERSION": "none", "OTTP_NODE_BUILD": ""}
+        cli = CliRepl(addr, env_over=env)
+        try:
+            cli.command(f"join {bob_cfg}")
+            assert cli.expect("join")["ok"]
+            with HubClient.connect(*parse_hub_addr(addr)) as client:
+                rec = client.census()[1002]
+                assert rec["count"] == 1
+                node = rec["nodes"][0]
+                assert node["node_id"] == "census-bob"
+                assert node["version"] == "unknown"
+                assert node["build"] == "unknown"
+        finally:
+            cli.command("exit")
+            try:
+                cli.proc.wait(timeout=CLI_TIMEOUT)
+            except Exception:
+                cli.proc.kill()
+            stop_hub(hub_proc)
+
+    def test_census_drops_a_node_that_disconnects(self, qwen4, tmp_path):
+        """A CLI process that exits leaves the census (live-only set)."""
+        alice_cfg = node_config(tmp_path, "census-gone")
+        hub_proc, addr = start_hub(spool_dir=tmp_path / "spool")
+        try:
+            cli = CliRepl(addr)
+            cli.command(f"join {alice_cfg}")
+            assert cli.expect("join")["ok"]
+            with HubClient.connect(*parse_hub_addr(addr)) as client:
+                assert client.census()[1002]["count"] == 1
+            cli.command("exit")
+            cli.proc.wait(timeout=CLI_TIMEOUT)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                with HubClient.connect(*parse_hub_addr(addr)) as client:
+                    if client.census().get(1002, {"count": 0})["count"] == 0:
+                        break
+                time.sleep(0.2)
+            with HubClient.connect(*parse_hub_addr(addr)) as client:
+                assert client.census().get(1002, {"count": 0})["count"] == 0
+        finally:
+            stop_hub(hub_proc)
 
 
 class TestSecurityUnchanged:

@@ -207,13 +207,24 @@ class TransportSession:
             # a hub-process session whose hub died: report, don't crash
             channels = {}
             channels_error = f"TransportError: {e}"
+        # Active-node census (owner instruction 7784316117 §2 items 8-10):
+        # the hub's per-channel live-node count + reported version/build.
+        # Best-effort like ``channels``: a dead hub reports, not crashes.
+        census, census_error = {}, None
+        try:
+            census = {str(ch): rec for ch, rec in self.hub.census().items()}
+        except (TransportError, AttributeError) as e:
+            census_error = f"{type(e).__name__}: {e}"
         hub_view = {
             "channels": channels,
+            "census": census,
             "delivered": self.hub.delivered,
             "rejected": [list(r) for r in self.hub.rejected],
         }
         if channels_error is not None:
             hub_view["channels_error"] = channels_error
+        if census_error is not None:
+            hub_view["census_error"] = census_error
         st = {
             "joined": self.node is not None,
             "registry": {

@@ -345,6 +345,10 @@ class ForumServer:
                          for ch, name in self._families.items()},
             "channels": {str(ch): list(subs)
                          for ch, subs in self.hub.channels().items()},
+            # Active-node census (owner instruction 7784316117 §2 items
+            # 8-10): per-channel live-node count + reported version/build.
+            "census": {str(ch): rec
+                       for ch, rec in self.hub.census().items()},
             "modes": {str(ch): m
                       for ch, m in self.hub._channel_modes.items()},
             "delivered": self.hub.delivered,

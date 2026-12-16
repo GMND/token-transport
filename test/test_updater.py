@@ -22,12 +22,14 @@ from pathlib import Path
 import pytest
 
 from proto import updater
+import proto as proto_version
+import tt_mcp as tt_mcp_version
 from proto.updater import (APPLY_FAILED_EXIT, GitHubReleases, SHA_ASSET_NAME,
                            UpdateError, apply_update, download_asset,
                            fetch_sha_pins, format_version, installed_version,
-                           is_newer, parse_sha_asset, parse_tag,
-                           pick_artifact, rollback_update, run_update,
-                           snapshot_state, supervise)
+                           is_newer, package_version, parse_sha_asset,
+                           parse_tag, pick_artifact, rollback_update,
+                           run_update, snapshot_state, supervise)
 
 REPO = Path(__file__).resolve().parents[1]
 REGISTRY = REPO / "registry" / "registry.json"
@@ -70,6 +72,30 @@ def test_is_newer_semantics():
 def test_installed_version_is_pep440():
     v = installed_version()
     assert parse_tag("v" + v)  # parses without raising
+
+
+def test_version_of_record_is_pyproject_not_the_metadata_constant():
+    """OT-2 (owner joint-test report 7785214463): one version of record.
+
+    ``pyproject.toml`` is the single source (Scheme A). The historical
+    ``__version__`` constants stay 0.2.0 and must NOT leak into the
+    auto-update check or the hub census.
+    """
+    assert installed_version() == package_version()
+    assert installed_version() != proto_version.__version__
+    assert tt_mcp_version.__version__ == "0.2.0"   # historical, unchanged
+    # exactly one version key lives under [project]
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    in_project = False
+    keys = []
+    for line in text.splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            in_project = st == "[project]"
+            continue
+        if in_project and st.startswith("version"):
+            keys.append(st)
+    assert len(keys) == 1
 
 
 # -- sha256 pin asset ---------------------------------------------------------------

@@ -45,6 +45,16 @@ makes the frame-trust chain explicit: pinned file (sha256) → registry
 entry (vocab_sha256, channel) → join-time key registration → per-frame
 signature. Query it with ``attestation(channel, node_id)``; a 3-arg join
 records ``None``; re-registration replaces the record (§9.2).
+
+Active-node census (owner instruction 7784316117 §2, items 7-15):
+``join`` takes two OPTIONAL census fields (``node_version``,
+``build_id``); ``census(channel=None)`` returns the live nodes per
+channel with the version and build each one reported; ``status`` and
+the forum ``snapshot()`` expose it; ttlog records ``hub.node_join``,
+``hub.node_leave`` and ``hub.census``. An old node sends neither
+field and is recorded as ``"unknown"`` — old nodes stay joinable
+(item 12). The frame wire bytes are UNCHANGED (item 24) and
+``PROTOCOL`` stays 1: this is a compatible field addition only.
 """
 from __future__ import annotations
 
@@ -59,6 +69,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from .framing import VERSION_V2, frame_v2_prefix
 from .spool import Spool
 from .ttlog import log_event
+
+
+#: Census value for a node that reported no version/build (item 12).
+UNKNOWN = "unknown"
 
 
 @dataclass
@@ -136,6 +150,12 @@ class Hub:
         self._bans = {}        # (channel, node_id) -> BanRecord
         self._channel_modes = {}  # channel -> "strict"|"legacy" (A5.3; default legacy)
         self._last_seq = {}       # (channel, node_id) -> highest accepted seq (§9.3)
+        # Active-node census (owner instruction 7784316117 §2): the live
+        # subscription record per (channel, node_id) — the queue identity
+        # plus the version/build the node reported at join time. One entry
+        # per live node; leave() drops it (a stale cleanup never drops the
+        # current entry — the same identity guard as the subscription).
+        self._census = {}
         self.rejected = []     # (sender, channel, reason) for banned traffic
         self.delivered = 0
         # File-backed store-and-forward spool (ROADMAP A1); None = disabled.
@@ -143,7 +163,9 @@ class Hub:
 
     # -- membership ---------------------------------------------------
     def join(self, node_id: str, channel: int, public_key_hex: str,
-             vocab_sha256: str | None = None) -> queue.Queue:
+             vocab_sha256: str | None = None,
+             node_version: str | None = None,
+             build_id: str | None = None) -> queue.Queue:
         """Register node_id on channel and return its delivery inbox.
 
         Banned nodes are rejected (PermissionError). The public key is
@@ -155,6 +177,13 @@ class Hub:
         replaces the record). With a spool configured, everything spooled
         for this node since its cursor drains FIFO into the inbox now
         (ROADMAP A1).
+
+        Census fields (owner instruction 7784316117 §2): ``node_version``
+        and ``build_id`` are OPTIONAL and recorded in the active-node
+        census for this (channel, node_id). A node that omits them is
+        recorded as ``"unknown"`` — an old node stays joinable (item 12).
+        The registration, the strict-mode gate, and the wire bytes are
+        unaffected by both fields.
         """
         if self.banned(channel, node_id):
             raise PermissionError(f"node {node_id!r} is banned on channel {channel}")
@@ -165,6 +194,16 @@ class Hub:
         # registry pin to the per-frame signature. One current record per
         # (channel, node_id) — re-registration (§9.2) replaces it.
         self._attest[(channel, node_id)] = (public_key_hex, vocab_sha256)
+        # Census record (instruction items 8-12): one live entry per
+        # (channel, node_id); a re-registration replaces it. Missing
+        # version/build reports as UNKNOWN so an old node stays visible.
+        version = node_version if node_version else UNKNOWN
+        build = build_id if build_id else UNKNOWN
+        self._census[(channel, node_id)] = {
+            "node_id": node_id, "version": version, "build": build, "q": q}
+        log_event("hub.node_join", channel=channel, node_id=node_id,
+                  version=version, build=build,
+                  active=len(self._census_for(channel)))
         # §9.2: a successful (re-)registration replaces the key and resets
         # the seq state for that (channel, node_id) — a new key is a new
         # session, so a restarted node (fresh keypair, seq back at 1) is
@@ -194,7 +233,16 @@ class Hub:
         del subs[node_id]
         if not subs:
             self._subs.pop(channel, None)
+        # Census parity (item 8): the leaving node leaves the census too,
+        # under the same identity guard (a stale cleanup never drops the
+        # current entry of a re-registered node).
+        entry = self._census.get((channel, node_id))
+        if entry is not None and entry["q"] is q:
+            del self._census[(channel, node_id)]
         log_event("hub.leave", channel=channel, node_id=node_id)
+        log_event("hub.node_leave", channel=channel, node_id=node_id,
+                  active=len(self._census_for(channel)))
+        log_event("hub.census", channel=channel, nodes=self.census(channel))
         return True
 
     def public_key(self, channel: int, node_id: str):
@@ -247,6 +295,8 @@ class Hub:
         """Apply a quorum-signed ban record (signatures pre-verified by caller)."""
         self._bans[(record.channel, record.target)] = record
         self._subs.get(record.channel, {}).pop(record.target, None)
+        # Census parity (item 8): a banned node is not an active node.
+        self._census.pop((record.channel, record.target), None)
         log_event("hub.ban_applied", target=record.target, channel=record.channel,
                   quorum=list(record.quorum), reason=record.reason,
                   issued_at=record.issued_at)
@@ -334,9 +384,48 @@ class Hub:
                 self.spool.mark_delivered(frame.channel, node_id, index)
         self.delivered += n
         log_event("hub.publish", sender=frame.sender, channel=frame.channel,
-                  seq=frame.seq, deliveries=n, spool_index=index)
+                  seq=frame.seq, deliveries=n, spool_index=index,
+                  active=len(self._census_for(frame.channel)))
         return n
 
     def channels(self) -> dict:
         """Snapshot the live subscriptions as {channel: [node_id, ...]}."""
         return {ch: list(subs) for ch, subs in self._subs.items()}
+
+    # -- active-node census (owner instruction 7784316117 §2) --------------
+    def _census_for(self, channel: int) -> list:
+        """Return the live census entries of one channel, sorted by node id."""
+        return [self._census[(ch, nid)]
+                for (ch, nid) in sorted(self._census) if ch == channel]
+
+    def census(self, channel: int | None = None) -> dict:
+        """Return the active-node census: {channel: {...}} (item 8-10).
+
+        Per channel the record carries ``count`` (the number of live
+        nodes) and ``nodes`` — one entry per live node with ``node_id``,
+        the reported ``version`` and ``build``, or ``"unknown"`` when the
+        node reported neither (item 12: an old node stays joinable and
+        stays visible). Pass ``channel`` to read one channel only.
+
+        The census counts LIVE subscriptions — the same set ``channels()``
+        returns and the same set ``publish`` counts a delivery for. A node
+        that disconnects leaves both (F-316-1 cleanup), so the census never
+        over-reports after a crash.
+        """
+        out = {}
+        channels = set(self._subs) | {k[0] for k in self._census}
+        for ch in sorted(channels):
+            if channel is not None and ch != channel:
+                continue
+            nodes = [{"node_id": e["node_id"], "version": e["version"],
+                      "build": e["build"]} for e in self._census_for(ch)]
+            out[ch] = {"count": len(nodes), "nodes": nodes}
+        return out
+
+    def node_info(self, channel: int, node_id: str):
+        """Return the census record of one live node, or None."""
+        entry = self._census.get((channel, node_id))
+        if entry is None:
+            return None
+        return {"node_id": entry["node_id"], "version": entry["version"],
+                "build": entry["build"]}

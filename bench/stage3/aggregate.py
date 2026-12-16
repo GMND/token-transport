@@ -17,6 +17,10 @@ statistic classes of ROADMAP v3 Stage 3 (OC-4) WITH provenance:
                        node recv errors/timeouts
   * spool            — append counts, per-channel depth high-water, drain
                        counts/frames
+  * node census      — hub.node_join / hub.node_leave / hub.census: joins
+                       and leaves per channel, the reported version/build
+                       of every node (owner instruction 7784316117 §2;
+                       "unknown" = a node that reported neither)
 
 Discipline (ROADMAP A3 / RESULTS.md): every number printed comes from the
 input files, and the ``--json`` record carries provenance — command, commit
@@ -154,6 +158,7 @@ def aggregate(records):
         "delivery_latency": {},
         "rejections": {},
         "spool": {},
+        "node_census": {},
     }
     by_event = Counter()
     by_level = Counter()
@@ -185,6 +190,10 @@ def aggregate(records):
     drains = 0
     drain_frames = 0
     drain_by_node = Counter()
+    census_joins = Counter()        # channel -> hub.node_join count
+    census_leaves = Counter()       # channel -> hub.node_leave count
+    census_versions = {}            # node_id -> {"version","build","channel"}
+    census_active_hw = Counter()    # channel -> max "active" seen on a join
     forum_starts = 0
     forum_stops = 0
     policy_events = Counter()      # default_mode -> count
@@ -271,6 +280,18 @@ def aggregate(records):
             drains += 1
             drain_frames += int(rec.get("frames", 0))
             drain_by_node[rec.get("node_id")] += 1
+        elif ev == "hub.node_join":
+            ch = rec.get("channel")
+            census_joins[ch] += 1
+            if node_id:
+                census_versions[node_id] = {
+                    "version": rec.get("version"), "build": rec.get("build"),
+                    "channel": ch}
+            active = rec.get("active")
+            if isinstance(active, int):
+                census_active_hw[ch] = max(census_active_hw[ch], active)
+        elif ev == "hub.node_leave":
+            census_leaves[rec.get("channel")] += 1
         elif ev == "forum.started":
             forum_starts += 1
         elif ev == "forum.stopped":
@@ -444,6 +465,27 @@ def aggregate(records):
         "drain_by_node": {k: v for k, v in sorted(
             drain_by_node.items(), key=lambda kv: str(kv[0]))},
     }
+    # -- node census (owner instruction 7784316117 §2, items 8-10) ---------
+    # A census of WHAT THE LOG CONTAINS: joins, leaves, the active-count
+    # high-water per channel, and the version/build each node reported.
+    stats["node_census"] = {
+        "joins": sum(census_joins.values()),
+        "joins_by_channel": {str(k): v for k, v in sorted(
+            census_joins.items(), key=lambda kv: str(kv[0]))},
+        "leaves": sum(census_leaves.values()),
+        "leaves_by_channel": {str(k): v for k, v in sorted(
+            census_leaves.items(), key=lambda kv: str(kv[0]))},
+        "active_high_water": {str(k): v for k, v in sorted(
+            census_active_hw.items(), key=lambda kv: str(kv[0]))},
+        "nodes": {str(k): dict(v) for k, v in sorted(
+            census_versions.items(), key=lambda kv: str(kv[0]))},
+        "versions_reported": dict(sorted(Counter(
+            v["version"] for v in census_versions.values()).items(),
+            key=lambda kv: str(kv[0]))),
+        "note": ("hub.node_join/hub.node_leave census (owner instruction "
+                 "7784316117 section 2); a version/build of 'unknown' = "
+                 "the node reported neither (an old node stays joinable)"),
+    }
     return stats
 
 
@@ -528,6 +570,18 @@ def render_report(stats):
     add(f"- depth high-water: {sp['depth_high_water']}")
     add(f"- drains: {sp['drains']} (frames={sp['drain_frames']}"
         f" by_node={sp['drain_by_node']})")
+    nc = stats.get("node_census")
+    if nc and (nc["joins"] or nc["leaves"]):
+        add("")
+        add("## Node census (hub active-node census)")
+        add("")
+        add(f"- node joins: {nc['joins']} by_channel={nc['joins_by_channel']}")
+        add(f"- node leaves: {nc['leaves']} by_channel={nc['leaves_by_channel']}")
+        add(f"- active high-water per channel: {nc['active_high_water']}")
+        add(f"- versions reported: {nc['versions_reported']}")
+        for nid, info in nc["nodes"].items():
+            add(f"- node {nid}: version={info['version']} "
+                f"build={info['build']} channel={info['channel']}")
     fo = stats.get("forum")
     if fo and (fo["starts"] or fo["stops"] or fo["policy_events_by_mode"]):
         add("")

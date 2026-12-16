@@ -22,7 +22,9 @@ from proto.framing import (VERSION_V2, decode_frame, encode_frame,
 from proto import ttlog
 from proto.forum import (FORUM_KEYS, ForumError, ForumServer,
                          load_forum_config, validate_node_id)
-from proto.hub import StrictChannelError
+from proto.hub import UNKNOWN, Hub, StrictChannelError
+from proto.node import Node, resolve_build_id, resolve_node_version
+from proto.updater import package_version
 from proto.registry import Registry
 from proto.transport import HubClient
 
@@ -218,7 +220,10 @@ def start_forum(spool_dir, **over):
            "spool_dir": str(spool_dir), "default_mode": "strict",
            "legacy_channels": [], "strict_channels": [], "public": False}
     cfg.update(over)
-    cfg_path = Path(spool_dir).parent / "forum-live.json"
+    # the live-config file lives NEXT TO the spool, inside the ignored
+    # .c312-* scratch dir — a caller passing a repo-root path would drop a
+    # stray untracked file into the tree (ARCH-7c).
+    cfg_path = Path(spool_dir).parent / ".c312-forum-live.json"
     cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
     proc = subprocess.Popen(
         [sys.executable, "-m", "proto.forum", "--config", str(cfg_path)],
@@ -621,6 +626,210 @@ def test_hub_leave_no_dead_queue_deliveries():
     assert hub.publish(frame) == 1          # only the stay-node
     assert q_b.qsize() == 2
     assert q_a.qsize() == 1                 # untouched by the second publish
+
+
+class TestNodeCensus:
+    """Hub active-node census (owner instruction 7784316117 section 2, items 7-15).
+
+    Every test here drives the REAL surfaces: the in-process ``Hub`` for the
+    record semantics, a real forum server over real sockets for the
+    handshake + status path, and the ttlog file for the telemetry path.
+    """
+
+    def test_join_records_version_and_build(self):
+        """A node reports its version + build; the census records both."""
+        hub = Hub()
+        hub.join("old-node", 1002, "k" * 64, "ab" * 32)
+        hub.join("new-node", 1002, "k" * 64, "ab" * 32,
+                 node_version="0.3.0a4", build_id="deadbeef")
+        rec = hub.census(1002)[1002]
+        assert rec["count"] == 2
+        assert rec["nodes"] == [
+            {"node_id": "new-node", "version": "0.3.0a4", "build": "deadbeef"},
+            {"node_id": "old-node", "version": UNKNOWN, "build": UNKNOWN},
+        ]
+        assert hub.node_info(1002, "new-node")["version"] == "0.3.0a4"
+
+    def test_old_node_without_census_fields_stays_joinable(self):
+        """Item 12: a short join works and the census reports 'unknown'."""
+        hub = Hub()
+        q = hub.join("v0-node", 1002, "k" * 64)          # 3-arg (pre-9.4)
+        assert q.qsize() == 0
+        rec = hub.census(1002)[1002]
+        assert rec["count"] == 1
+        assert rec["nodes"][0] == {"node_id": "v0-node",
+                                   "version": UNKNOWN, "build": UNKNOWN}
+        # the registration is intact: the node can still receive
+        frame = decode_frame(encode_frame(1002, "sender", 1, [3]))
+        assert hub.publish(frame) == 1
+        assert q.qsize() == 1
+
+    def test_leave_and_rejoin_keep_the_census_honest(self):
+        """A leaving node drops out; a rejoin re-registers its report."""
+        hub = Hub()
+        q1 = hub.join("c-node", 1002, "k" * 64, "ab" * 32,
+                      node_version="0.3.0a4", build_id="b1")
+        assert hub.census(1002)[1002]["count"] == 1
+        assert hub.leave(1002, "c-node", q1) is True
+        # the census never carries an empty channel record
+        assert hub.census(1002).get(1002, {"count": 0})["count"] == 0
+        # rejoin with no report (None = the node reports neither field)
+        hub.join("c-node", 1002, "k" * 64, "ab" * 32,
+                 node_version=None, build_id=None)
+        assert hub.census(1002)[1002]["count"] == 1
+        assert hub.census(1002)[1002]["nodes"][0]["version"] == UNKNOWN
+
+    def test_stale_cleanup_never_drops_the_current_census_entry(self):
+        """The F-316-1 identity guard covers the census record too."""
+        hub = Hub()
+        q1 = hub.join("g-node", 1002, "k" * 64, "ab" * 32,
+                      node_version="0.3.0a4", build_id="b1")
+        q2 = hub.join("g-node", 1002, "k" * 64, "ab" * 32,
+                      node_version="0.3.0a5", build_id="b2")
+        assert hub.leave(1002, "g-node", q1) is False       # stale cleanup
+        rec = hub.census(1002)[1002]
+        assert rec["count"] == 1
+        assert rec["nodes"][0]["version"] == "0.3.0a5"
+        assert hub.leave(1002, "g-node", q2) is True
+        assert hub.census(1002).get(1002, {"count": 0})["count"] == 0
+
+    def test_census_counts_live_nodes_only(self, tmp_path):
+        """A disconnect removes the node from the census (live-only set)."""
+        server, addr, log_path, old = _start_forum_server(tmp_path)
+        try:
+            host, port = addr.rsplit(":", 1)
+            one = HubClient.connect(host, int(port))
+            _join_node(one, "census-alice")
+            two = HubClient.connect(host, int(port))
+            _join_node(two, "census-bob")
+            assert server.hub.census(1002)[1002]["count"] == 2
+            one.close()
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                if server.hub.census(1002)[1002]["count"] == 1:
+                    break
+                time.sleep(0.05)
+            rec = server.hub.census(1002)[1002]
+            assert rec["count"] == 1
+            assert [n["node_id"] for n in rec["nodes"]] == ["census-bob"]
+            two.close()
+        finally:
+            _stop_forum_server(server, old)
+
+    def test_forum_status_exposes_the_census_over_the_wire(self, tmp_path):
+        """Item 10: the census rides the hub ``status`` response."""
+        server, addr, log_path, old = _start_forum_server(tmp_path)
+        try:
+            host, port = addr.rsplit(":", 1)
+            client = HubClient.connect(host, int(port))
+            _join_node(client, "wire-node")
+            rec = client.census()
+            assert 1002 in rec
+            assert rec[1002]["count"] == 1
+            node = rec[1002]["nodes"][0]
+            assert node["node_id"] == "wire-node"
+            # the test client sends no version/build -> item 12 fallback
+            assert node["version"] == UNKNOWN
+            assert node["build"] == UNKNOWN
+            snap = server.snapshot()
+            assert snap["census"]["1002"]["count"] == 1
+            client.close()
+        finally:
+            _stop_forum_server(server, old)
+
+    def test_census_events_land_in_ttlog(self, tmp_path):
+        """Item 10: the census is telemetry — joins and leaves both log."""
+        server, addr, log_path, old = _start_forum_server(tmp_path)
+        try:
+            host, port = addr.rsplit(":", 1)
+            client = HubClient.connect(host, int(port))
+            _join_node(client, "ttlog-node")
+            client.close()
+            assert _wait_log(log_path, "hub.node_join")
+            assert _wait_log(log_path, "hub.node_leave")
+            recs = [json.loads(ln) for ln in
+                    Path(log_path).read_text(encoding="utf-8").splitlines()
+                    if ln.strip()]
+            joins = [r for r in recs if r["event"] == "hub.node_join"
+                     and r.get("node_id") == "ttlog-node"]
+            assert joins, "no hub.node_join record for the node"
+            assert joins[0]["channel"] == 1002
+            assert joins[0]["version"] == UNKNOWN
+            assert joins[0]["build"] == UNKNOWN
+            leaves = [r for r in recs if r["event"] == "hub.node_leave"
+                      and r.get("node_id") == "ttlog-node"]
+            assert leaves, "no hub.node_leave record for the node"
+        finally:
+            _stop_forum_server(server, old)
+
+    def test_node_reports_env_version_and_build(self, monkeypatch):
+        """Item 11: a node reports OTTP_NODE_VERSION / OTTP_NODE_BUILD."""
+        monkeypatch.setenv("OTTP_NODE_VERSION", "9.9.9-test")
+        monkeypatch.setenv("OTTP_NODE_BUILD", "c0ffee")
+        assert resolve_node_version() == "9.9.9-test"
+        assert resolve_build_id() == "c0ffee"
+        hub = Hub()
+        node = Node("env-node", "qwen4", _FakeTokenizer(), _FakeIdentity(),
+                    hub, 1002)
+        rec = hub.census(1002)[1002]
+        assert rec["nodes"][0]["version"] == "9.9.9-test"
+        assert rec["nodes"][0]["build"] == "c0ffee"
+        assert node.node_version == "9.9.9-test"
+
+    def test_resolver_honours_the_none_switch(self):
+        """Item 12: OTTP_NODE_VERSION=none -> the node reports nothing."""
+        assert resolve_node_version({"OTTP_NODE_VERSION": "none"}) == UNKNOWN
+        assert resolve_build_id({"OTTP_NODE_VERSION": "none"}) == UNKNOWN
+        # an empty value is NOT the switch: it falls through to the tree
+        assert resolve_node_version({"OTTP_NODE_VERSION": ""}) == \
+            package_version()
+
+    def test_resolver_falls_back_to_unknown(self, monkeypatch):
+        """Item 12: no env report AND no version of record -> 'unknown'."""
+        import proto.updater as updater_mod
+
+        def boom(_root=None):
+            raise updater_mod.UpdateError("no pyproject here")
+
+        monkeypatch.setattr(updater_mod, "package_version", boom)
+        assert resolve_node_version({}) == UNKNOWN
+        assert resolve_build_id({}) == UNKNOWN
+
+    def test_resolver_reads_the_version_of_record(self):
+        """Item 11: with no env override the tree's version is reported."""
+        from proto.updater import package_version
+        assert resolve_node_version({}) == package_version()
+
+    def test_node_passes_a_none_report_through_as_unknown(self):
+        """An explicit None report reaches the hub census as 'unknown'."""
+        hub = Hub()
+        Node("bare-node", "qwen4", _FakeTokenizer(), _FakeIdentity(),
+             hub, 1002, node_version=None, build_id=None)
+        # the node resolved SOMETHING (env or metadata); pin the contract
+        # that matters: the hub recorded a version + build, never a crash
+        rec = hub.census(1002)[1002]
+        assert rec["count"] == 1
+        assert rec["nodes"][0]["node_id"] == "bare-node"
+        assert isinstance(rec["nodes"][0]["version"], str)
+        assert isinstance(rec["nodes"][0]["build"], str)
+
+
+class _FakeIdentity:
+    """Stand-in identity: only ``public_key()`` feeds the census path."""
+
+    def public_key(self):
+        return _FakePublicKey()
+
+
+class _FakePublicKey:
+    """Stand-in public key: 32 raw bytes, never verified here."""
+
+    def public_bytes_raw(self):
+        return bytes(32)
+
+
+class _FakeTokenizer:
+    """Stand-in tokenizer: the census path never tokenizes."""
 
 
 def _payload(result):

@@ -18,9 +18,11 @@ UTF-8, newline-delimited, flushed per line. Requests carry a client-chosen
                      "message": "...", "reason": "unsigned"}
     hub -> client   {"deliver": "<wire-hex>"}      (unsolicited push)
 
-Methods: ``hello`` (protocol handshake), ``join`` (register + spool drain),
-``publish`` (route one frame), ``mode`` (set a channel mode), ``attest``
-(read the §9.4 attestation record), ``status`` (hub observability snapshot).
+Methods: ``hello`` (protocol handshake), ``join`` (register + spool drain;
+optional ``node_version``/``build_id` census fields — instruction 7784316117
+§2), ``publish`` (route one frame), ``mode`` (set a channel mode), ``attest``
+(read the §9.4 attestation record), ``status`` (hub observability snapshot
+including the active-node census).
 
 Frame bytes are UNCHANGED: a ``publish``/``deliver`` payload is the hex of
 the frame's canonical wire encoding — the exact bytes ``proto.framing``
@@ -362,18 +364,31 @@ class HubClient:
 
     # -- hub API slice ----------------------------------------------------
     def join(self, node_id: str, channel: int, public_key_hex: str,
-             vocab_sha256: str | None = None):
+             vocab_sha256: str | None = None,
+             node_version: str | None = None,
+             build_id: str | None = None):
         """Register with the hub process; return the live inbox queue.
 
         Mirrors ``Hub.join`` (including the §9.4 ``vocab_sha256`` argument
         and the banned-node ``PermissionError``); with a spool configured
         hub-side, everything spooled for this node drains into the returned
         queue over ``deliver`` pushes.
+
+        Census fields (owner instruction 7784316117 §2): ``node_version``
+        and ``build_id`` ride in the join params and land in the hub-side
+        active-node census. They are OPTIONAL — an old client omits them
+        and the hub records ``"unknown"`` (item 12). ``PROTOCOL`` stays 1:
+        a compatible field addition, not a protocol bump.
         """
-        result = self.call("join", {"node_id": node_id,
-                                    "channel": int(channel),
-                                    "public_key_hex": public_key_hex,
-                                    "vocab_sha256": vocab_sha256})
+        params = {"node_id": node_id,
+                  "channel": int(channel),
+                  "public_key_hex": public_key_hex,
+                  "vocab_sha256": vocab_sha256}
+        if node_version is not None:
+            params["node_version"] = str(node_version)
+        if build_id is not None:
+            params["build_id"] = str(build_id)
+        result = self.call("join", params)
         q = queue.Queue()
         with self._inbox_lock:
             self.inbox = q
@@ -409,6 +424,18 @@ class HubClient:
         result = self.call("status")
         return {int(ch): subs for ch, subs
                 in result.get("channels", {}).items()}
+
+    def census(self) -> dict:
+        """Return the hub process's active-node census ({channel: record}).
+
+        Each record carries ``count`` and ``nodes`` — the reported
+        ``version``/``build`` per live node (``"unknown"`` when the node
+        reported neither; instruction 7784316117 §2). An older hub that
+        does not know the ``census`` key yields an empty dict.
+        """
+        result = self.call("status")
+        return {int(ch): rec for ch, rec
+                in result.get("census", {}).items()}
 
     def set_channel_mode(self, channel: int, mode: str) -> None:
         """Set a channel mode in the hub process (strict|auth|legacy)."""
@@ -547,8 +574,13 @@ class _ServerConn:
         """Register the node on the real Hub and start the deliver pump."""
         node_id = params["node_id"]
         channel = int(params["channel"])
+        # Census fields are OPTIONAL (item 12): an old client sends
+        # neither, and the hub records "unknown" for it.
+        version = params.get("node_version")
+        build = params.get("build_id")
         q = self.hub.join(node_id, channel, params["public_key_hex"],
-                          params.get("vocab_sha256"))
+                          params.get("vocab_sha256"),
+                          node_version=version, build_id=build)
         self._joined = (node_id, channel, q)
         self._attach_pump(q)
         return {"node_id": node_id, "channel": channel}
@@ -598,10 +630,14 @@ class _ServerConn:
         return {"attestation": list(record) if record else None}
 
     def _do_status(self) -> dict:
-        """Return the hub observability snapshot (channels/counters/modes)."""
+        """Return the hub observability snapshot (census/channels/counters)."""
         return {
             "channels": {str(ch): list(subs)
                          for ch, subs in self.hub.channels().items()},
+            # Active-node census (instruction items 8-10): per-channel
+            # count + the reported version/build of every live node.
+            "census": {str(ch): rec
+                       for ch, rec in self.hub.census().items()},
             "delivered": self.hub.delivered,
             "rejected": [list(r) for r in self.hub.rejected],
             "modes": {str(ch): m

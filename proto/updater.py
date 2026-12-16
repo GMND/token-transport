@@ -66,7 +66,6 @@ import subprocess
 import sys
 import time
 import urllib.request
-from importlib import metadata as importlib_metadata
 from pathlib import Path
 
 from .ttlog import log_event
@@ -134,19 +133,62 @@ def format_version(tup) -> str:
     return f"{base}{name}{num}"
 
 
-def installed_version() -> str:
-    """Return the installed ``ottp`` distribution version (PEP 440).
+#: Version source of record for auto-update (Scheme A). ``proto.__version__``
+#: and ``tt_mcp.__version__`` are HISTORICAL metadata constants (0.2.0) —
+#: they are NOT the release version and must not be read as one.
+_VERSION_SOURCE = "pyproject.toml"
 
-    Read from the package metadata (``importlib.metadata``) — the
-    pyproject version is the single source (Scheme A: ``proto.__version__``
-    stays 0.2.0 historical metadata and is NOT the release version).
+
+def package_version(repo_root=None) -> str:
+    """Return the package version of record (the pyproject ``version``).
+
+    ``pyproject.toml`` is the single source (Scheme A): every release cut
+    bumps it, so it is the only version number that tracks the release
+    line. The ``__version__`` constants in ``proto/`` and ``tt_mcp/`` are
+    historical metadata and stay 0.2.0 by design.
+
+    Reads the file directly (no TOML parser dependency — the line is a
+    simple ``version = "..."`` under ``[project]``). Raises UpdateError
+    when the file or the key is missing: a silent fallback would report a
+    wrong version to the update check and to the hub census.
     """
+    root = Path(repo_root) if repo_root else _REPO_ROOT
+    path = root / "pyproject.toml"
     try:
-        return importlib_metadata.version("ottp")
-    except importlib_metadata.PackageNotFoundError as e:
-        raise UpdateError(
-            "the ottp distribution is not installed — auto-update needs "
-            "the package metadata (pip install ottp or pip install -e .)") from e
+        text = path.read_text(encoding="utf-8")
+    except OSError as e:
+        raise UpdateError(f"cannot read {_VERSION_SOURCE}: {e}") from e
+    in_project = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_project = stripped == "[project]"
+            continue
+        if not in_project or stripped.startswith("#"):
+            continue
+        if stripped.startswith("version"):
+            _, _, rhs = stripped.partition("=")
+            value = rhs.strip().strip("\"'")
+            if value:
+                return value
+            break
+    raise UpdateError(f"no version key in {_VERSION_SOURCE}")
+
+
+#: Repo root (proto/ lives one level down); used by package_version().
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def installed_version() -> str:
+    """Return the version of record for this tree (Scheme A).
+
+    Read from ``pyproject.toml`` — the single source of truth (see
+    ``package_version``). The distribution metadata is NOT consulted: a
+    dev checkout and an installed wheel then report the SAME version as
+    the tree they run, which is what the auto-update check and the hub
+    census both need.
+    """
+    return package_version()
 
 
 def is_newer(candidate_tag, current_version) -> bool:

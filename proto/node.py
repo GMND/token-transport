@@ -30,6 +30,13 @@ Join procedure:
 A node can send either text (tokenized with its family tokenizer) or
 raw token ids (the transport primitive — and the rogue's weapon).
 
+Active-node census (owner instruction 7784316117 §2, items 7-15): a node
+reports its own version and build at join time. ``Node.join`` reads them
+from the environment (``OTTP_NODE_VERSION`` / ``OTTP_NODE_BUILD``) and
+passes them through; a node that reports neither is recorded by the hub as
+``"unknown"`` (item 12: an old node stays joinable). The report is
+census-only — it never changes the frame bytes or the strict-mode gate.
+
 Signing (spec v0.3, ROADMAP A5.2): every node holds the Ed25519 identity
 key registered with the hub at join time. ``sign_frame(prefix)`` signs a
 frame signature base (spec v0.3 §2.2: the exact transmitted prefix, built
@@ -43,6 +50,7 @@ spec v0.3 §8.2/§9); legacy channels keep the v0.1 wire untouched.
 """
 from __future__ import annotations
 
+import os
 import queue
 
 from cryptography.exceptions import InvalidSignature
@@ -68,6 +76,68 @@ class NodeError(RuntimeError):
     """
 
 
+#: Census value for a node that reports no version/build (item 12).
+CENSUS_UNKNOWN = "unknown"
+
+#: Environment variables a node build sets to report its version + build.
+VERSION_ENV = "OTTP_NODE_VERSION"
+BUILD_ENV = "OTTP_NODE_BUILD"
+
+#: Sentinel value of VERSION_ENV that means "this node reports no version"
+#: (item 12: an old node stays joinable and the census records unknown).
+VERSION_NONE = "none"
+
+
+def report_disabled(env=None) -> bool:
+    """Return True when the operator asked this node to report nothing.
+
+    ``OTTP_NODE_VERSION=none`` is the explicit "no version report" switch
+    (item 12): the node still joins, and the hub census records ``unknown``
+    for it. Any other value — including an empty one — falls through to the
+    normal resolution (environment, then the tree's version of record).
+    """
+    env = os.environ if env is None else env
+    return (env.get(VERSION_ENV) or "").strip().lower() == VERSION_NONE
+
+
+def resolve_node_version(env=None) -> str:
+    """Return the version string this node reports in the hub census.
+
+    Resolution order (item 11): ``OTTP_NODE_VERSION`` first — the build
+    system or the operator sets it — then the version of record of this
+    tree (``proto.updater.package_version`` reads ``pyproject.toml``, the
+    single source under Scheme A). The environment wins, so a build can
+    always override the tree.
+
+    Returns ``"unknown"`` when neither source resolves (item 12: an old
+    node stays joinable and the hub records it as unknown). The resolver
+    never raises: a census field must not break a join.
+    """
+    env = os.environ if env is None else env
+    if report_disabled(env):
+        return CENSUS_UNKNOWN
+    value = (env.get(VERSION_ENV) or "").strip()
+    if value:
+        return value
+    try:
+        from .updater import package_version
+        return package_version()
+    except Exception:
+        return CENSUS_UNKNOWN
+
+
+def resolve_build_id(env=None) -> str:
+    """Return the build identifier this node reports (``OTTP_NODE_BUILD``).
+
+    Empty (-> the hub records ``"unknown"``) when the environment carries
+    no build id: a source checkout has no build to report.
+    """
+    env = os.environ if env is None else env
+    if report_disabled(env):
+        return CENSUS_UNKNOWN
+    return (env.get(BUILD_ENV) or "").strip() or CENSUS_UNKNOWN
+
+
 def verify_signature(public_key_hex: str, message: bytes, signature_hex: str) -> bool:
     """Verify an Ed25519 signature (hex). Returns False on any failure."""
     try:
@@ -89,12 +159,18 @@ class Node:
     """
 
     def __init__(self, node_id, family, tokenizer, identity, hub, channel,
-                 seq=0, vocab_sha256=""):
+                 seq=0, vocab_sha256="", node_version=None, build_id=None):
         """Create a node and join its hub inbox immediately (prefer ``Node.join``).
 
         ``vocab_sha256`` (the family's registry fingerprint) is passed
         through to the hub's §9.4 attestation record; empty means a
         fingerprint-free registration.
+
+        ``node_version`` / ``build_id`` feed the hub's active-node census
+        (owner instruction 7784316117 §2). ``None`` asks the node to
+        resolve them itself (``OTTP_NODE_VERSION`` / ``OTTP_NODE_BUILD``,
+        then the installed distribution metadata); pass a string to report
+        a specific value. Census-only: the wire bytes are unchanged.
         """
         self.node_id = node_id
         self.family = family
@@ -105,8 +181,25 @@ class Node:
         self.channel = channel
         self._seq = seq
         self._channel_modes = {}   # channel -> "strict"|"legacy" (A5.2 client view)
-        self.inbox = hub.join(node_id, channel, self.public_key_hex,
-                              vocab_sha256 or None)
+        version = resolve_node_version() if node_version is None else node_version
+        build = resolve_build_id() if build_id is None else build_id
+        self.node_version = version
+        self.build_id = build
+        _join = getattr(hub, "join", None)
+        if _join is not None:
+            try:
+                # Census-capable hub (both shapes since issue #10).
+                self.inbox = _join(node_id, channel, self.public_key_hex,
+                                   vocab_sha256 or None,
+                                   node_version=version, build_id=build)
+            except TypeError:
+                # An older hub takes 4 arguments: fall back so the node
+                # still joins (the census then records "unknown").
+                self.inbox = _join(node_id, channel, self.public_key_hex,
+                                   vocab_sha256 or None)
+        else:
+            self.inbox = hub.join(node_id, channel, self.public_key_hex,
+                                  vocab_sha256 or None)
         # The hub carries the channel-mode truth (SPEC.md §9.1): sync the
         # client-side send view at join time so "strict channels sign
         # automatically" (A5.2) is reachable from the plain join paths
