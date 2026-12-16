@@ -107,7 +107,10 @@ def test_load_forum_config_legacy_strict_overlap_rejected(tmp_path):
 def test_forum_keys_complete():
     assert set(FORUM_KEYS) == {"public", "host", "port", "registry",
                                "spool_dir", "default_mode",
-                               "legacy_channels", "strict_channels"}
+                               "legacy_channels", "strict_channels",
+                               "auto_update", "auto_update_repo",
+                               "auto_update_state_dir",
+                               "auto_update_allow_missing_pins"}
 
 
 # -- node-id gate ------------------------------------------------------------

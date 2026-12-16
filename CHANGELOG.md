@@ -17,6 +17,20 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **Hub auto-update** (`proto/updater.py`, issue #4; owner instruction
+  7763417532 OD-AUTOUPD — alpha scope, permanent for every release): the
+  forum checks the latest GitHub release, verifies the artifact SHA-256
+  BEFORE applying (the `ottp-update.sha256` pin asset), snapshots the
+  state for rollback, installs the verified artifact, and restarts
+  gracefully. The supervisor (`python -m proto.updater run`) keeps a
+  forum process current; a crash never triggers an update (no cascade);
+  restarts are bounded. Forum config keys `auto_update` (+
+  `auto_update_repo`, `auto_update_state_dir`,
+  `auto_update_allow_missing_pins`) turn it on. Update events log as
+  `forum.update_*`. Behavior test: a real update cycle (older version ->
+  verified update -> byte-exact traffic resume) — 24 new tests, suite
+  293+33 green.
+
 - **Forum server — the coordinator hub as a standalone product**
   (`proto/forum.py`, issue #3; owner instructions 7762271206 / 7762556310):
   config-driven per-family channels from the registry, store-and-forward

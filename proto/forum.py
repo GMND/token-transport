@@ -1,4 +1,4 @@
-"""OTTP forum server — the coordinator hub as a standalone product (issue #3).
+r"""OTTP forum server — the coordinator hub as a standalone product (issue #3).
 
 Product definition (owner instructions 7762271206 / 7762556310; full text
 = #38 thread): OTTP lets independent AI agents exchange raw token IDs. ONE
@@ -34,13 +34,16 @@ Two-mode design constraint (7762556310): private-mode customization is a
 CONFIG concern, not a code fork. The same binary + the same code runs a
 one-organization private forum and a public shared forum.
 
-Auto-update constraint (7763076144 item 2 / 7763417532 — binding design
-constraint): the forum must not preclude self-update. Therefore:
+Auto-update (7763076144 item 2 / 7763417532 — binding; SHIPPED issue #4):
+the hub auto-updates itself to the latest release (GitHub releases =
+the free source; SHA-256 verify before apply; graceful restart;
+rollback). The mechanism lives in ``proto.updater``; the forum config
+keys ``auto_update`` (+ ``auto_update_repo``, ``auto_update_state_dir``,
+``auto_update_allow_missing_pins``) turn it on. Design constraints kept:
 
-* every state the product owns lives under ``--state-dir`` (the spool);
-* update events are log events (``forum.update_*``) — an auto-updater
-  ships the next increment (issue tracker);
-* no design decision here blocks replacing the running process with a
+* every state the product owns lives under the spool/state dir;
+* update events are log events (``forum.update_*``);
+* no design decision blocks replacing the running process with a
   new release artifact (the spool format is versioned wire hex, and a
   drained frame is bit-exact with what was published).
 
@@ -80,12 +83,30 @@ Library::
     server = ForumServer(cfg).start()
     ...
     server.stop()
+
+Hub auto-update (issue #4; 7763417532)::
+
+    # config-driven: set "auto_update": true in the forum config, then
+    # run the forum as usual — it supervises itself (checks the latest
+    # GitHub release on every clean exit, applies a verified newer one,
+    # restarts gracefully, rolls back on failure).
+    python -m proto.forum --config forum.json   # auto_update: true
+
+    # or supervise explicitly:
+    python -m proto.updater run --state-dir .forum-state --config forum.json \\
+        -- python -m proto.forum --config forum.json
+
+    # one-shot check (no restart):
+    python -m proto.updater update --state-dir .forum-state --config forum.json
+
+    See docs/auto-update.md for the full operator guide.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 from .hub import Hub
@@ -95,7 +116,9 @@ from .transport import HubServer, TransportError, log_event
 #: The config file's complete key set — the schema is closed (unknown keys fail).
 #: One required key; every other key is optional with the documented default.
 FORUM_KEYS = ("public", "host", "port", "registry", "spool_dir",
-              "default_mode", "legacy_channels", "strict_channels")
+              "default_mode", "legacy_channels", "strict_channels",
+              "auto_update", "auto_update_repo", "auto_update_state_dir",
+              "auto_update_allow_missing_pins")
 
 #: Node-id shape: letters/digits/underscore/hyphen/dot, 1-64 chars.
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -173,16 +196,42 @@ def load_forum_config(path) -> dict:
         raise ForumError(
             "forum config channels listed in BOTH legacy_channels and "
             f"strict_channels: {overlap}")
+    auto_update = data.get("auto_update", False)
+    if not isinstance(auto_update, bool):
+        raise ForumError("forum config 'auto_update' must be a boolean")
+    auto_update_repo = data.get("auto_update_repo", "GMND/token-transport")
+    if not isinstance(auto_update_repo, str) or not auto_update_repo:
+        raise ForumError(
+            "forum config 'auto_update_repo' must be a non-empty string "
+            "(OWNER/REPO)")
+    auto_update_state_dir = data.get("auto_update_state_dir")
+    if auto_update_state_dir is not None and (
+            not isinstance(auto_update_state_dir, str)
+            or not auto_update_state_dir):
+        raise ForumError(
+            "forum config 'auto_update_state_dir' must be a non-empty "
+            "string or null")
+    auto_update_allow_missing_pins = data.get(
+        "auto_update_allow_missing_pins", False)
+    if not isinstance(auto_update_allow_missing_pins, bool):
+        raise ForumError(
+            "forum config 'auto_update_allow_missing_pins' must be a boolean")
 
     cfg = {"host": host, "port": port, "public": public,
            "default_mode": default_mode, "registry": registry,
            "spool_dir": spool_dir, "legacy_channels": legacy_channels,
-           "strict_channels": strict_channels}
+           "strict_channels": strict_channels,
+           "auto_update": auto_update, "auto_update_repo": auto_update_repo,
+           "auto_update_state_dir": auto_update_state_dir,
+           "auto_update_allow_missing_pins": auto_update_allow_missing_pins}
     log_event("forum.config_loaded", path=str(p), host=host, port=port,
               public=public, default_mode=default_mode,
               registry=registry, spool_dir=spool_dir,
               legacy_channels=legacy_channels,
-              strict_channels=strict_channels)
+              strict_channels=strict_channels,
+              auto_update=auto_update,
+              auto_update_repo=auto_update_repo,
+              auto_update_allow_missing_pins=auto_update_allow_missing_pins)
     return cfg
 
 
@@ -345,6 +394,26 @@ def main(argv=None) -> int:
         cfg["host"] = args.host
     if args.port is not None:
         cfg["port"] = args.port
+    if cfg.get("auto_update"):
+        # Hub auto-update (issue #4; 7763417532): run under the
+        # supervisor — it checks the latest release, applies it with a
+        # graceful restart, and rolls back on failure. The supervisor
+        # re-execs THIS module with the same argv (the config carries
+        # the auto_update keys), so the new version serves the restart.
+        from .updater import GitHubReleases, supervise
+        source = GitHubReleases(repo=cfg["auto_update_repo"])
+        state_dir = cfg.get("auto_update_state_dir") or cfg.get("spool_dir")
+        if not state_dir:
+            raise SystemExit(
+                "forum startup failed: auto_update needs a state dir — "
+                "set auto_update_state_dir or spool_dir in the config")
+        return supervise(
+            [sys.executable, "-m", "proto.forum", "--config", args.config,
+             *(["--host", args.host] if args.host is not None else []),
+             *(["--port", str(args.port)] if args.port is not None else [])],
+            state_dir, config_path=args.config, registry_path=cfg["registry"],
+            source=source,
+            allow_missing_pins=cfg["auto_update_allow_missing_pins"])
     try:
         server = ForumServer(cfg).start()
     except (ForumError, TransportError, OSError) as e:

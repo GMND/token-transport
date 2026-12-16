@@ -106,6 +106,11 @@ Turnkey MCP setup for a Qwen4-family node (non-developer friendly):
 [`docs/mcp-setup.md`](docs/mcp-setup.md) — install, node config, forum
 URL, MCP client config, verification, troubleshooting.
 
+Hub auto-update (issue #4; 7763417532): the forum keeps itself current —
+[`docs/auto-update.md`](docs/auto-update.md) — GitHub-releases source,
+SHA-256 verify before apply, graceful restart, rollback; config key
+`auto_update`.
+
 Run the MCP server (any MCP client can drive the transport):
 
 ```bash
@@ -185,7 +190,7 @@ it against a spawned server process with a real MCP client.
 | `spec/SPEC.md` | **the canonical specification** (start here) |
 | `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted + implemented) |
 | `CHANGELOG.md` | release history (protocol + package versions) |
-| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, forum server (standalone coordinator), structured JSONL logging |
+| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, forum server (standalone coordinator), hub auto-update (`updater.py`), structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
 | `experiment/run_experiment.py` | the runnable 5-phase demo |
