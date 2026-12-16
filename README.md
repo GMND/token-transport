@@ -104,7 +104,12 @@ python -m proto.forum --config config/forum.example.json
 
 Turnkey MCP setup for a Qwen4-family node (non-developer friendly):
 [`docs/mcp-setup.md`](docs/mcp-setup.md) — install, node config, forum
-URL, MCP client config, verification, troubleshooting.
+URL, MCP client config, verification, troubleshooting. The EXHAUSTIVE
+release-page instructions (owner instruction 7763076144 item 1; subsumes
+the owner test guide) live in
+[`docs/release-instructions.md`](docs/release-instructions.md) — server
+hub (private + shared modes, zero-cost Cloudflare path), MCP client, two-
+minute verification, troubleshooting, updating.
 
 Hub auto-update (issue #4; 7763417532): the forum keeps itself current —
 [`docs/auto-update.md`](docs/auto-update.md) — GitHub-releases source,
@@ -200,6 +205,7 @@ it against a spawned server process with a real MCP client.
 | `config/node.example.json` | the entire onboarding surface (one config file) |
 | `config/forum.example.json` | the forum server config (host/port/public/registry/spool/modes) |
 | `docs/mcp-setup.md` | turnkey MCP setup for a Qwen4-family node (non-developer friendly) |
+| `docs/release-instructions.md` | exhaustive release-page instructions (7763076144 item 1) — hub + MCP + verification + troubleshooting + updating |
 
 ## Registry (tokenizer families)
 

@@ -41,6 +41,14 @@ ROADMAP v3 Stage 2 — issue #71).
 - **Turnkey MCP setup** (`docs/mcp-setup.md`): non-developer-friendly
   guide — install, node config, forum URL, MCP client config,
   verification, troubleshooting (Qwen4-family first, ARCH-9 scope).
+- **Exhaustive release-page instructions** (`docs/release-instructions.md`,
+  issue #5; owner instruction 7763076144 item 1 OD-RELUPDATE): the
+  self-contained end-user document the alpha release page must carry —
+  server hub (deploy/run/configure; private + shared modes; zero-cost
+  Cloudflare path), MCP client (Qwen4-family first), two-minute
+  verification, troubleshooting, reporting issues, updating (hub
+  auto-update + Worker redeploy). Subsumes the owner test guide
+  (7761750023 item 3). Docs only — no code change.
 - **URL-form hub addresses** (`parse_hub_addr`): `--hub` now accepts
   `ws://`, `wss://`, `http://`, `https://` URLs (default ports 80/443)
   beside `HOST:PORT` — the public-forum deployment URL is pasteable.
