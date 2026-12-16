@@ -105,8 +105,9 @@ def _hub_flag_scenario():
     the B3-(a) hub-process transport (issue #68) into the MCP surface so
     dogfooding runs can put an MCP node on the real hub process. Proof the
     join crosses the process boundary: an observer control client ON THE
-    SAME hub process receives the MCP node's frame, and the hub sees both
-    nodes as subscribers.
+    SAME hub process receives the MCP node's frame while the MCP session
+    is alive. After the session the hub's snapshot is live-only: the
+    closed MCP connection's subscription is cleaned up (F-316-1).
     """
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO) + os.pathsep + env.get("PYTHONPATH", "")
@@ -158,9 +159,13 @@ def _hub_flag_scenario():
         from tokenizers import Tokenizer
         tok = Tokenizer.from_file(str(QWEN4))
         assert frame.tokens == tok.encode("mcp over the hub process").ids
-        # and the hub process sees BOTH nodes as subscribers
+        # the hub process sees the observer; the MCP node's connection
+        # closed when the stdio_client context exited -> the F-316-1
+        # cleanup dropped its subscription (live-only snapshot; the
+        # delivery above happened WHILE the MCP session was alive)
         subs = ctl.channels()
-        assert {"mcp-hub-node", "mcp-hub-observer"} <= set(subs[1002]), subs
+        assert "mcp-hub-observer" in set(subs.get(1002, [])), subs
+        assert "mcp-hub-node" not in set(subs.get(1002, [])), subs
         ctl.close()
     finally:
         if hub.poll() is None:

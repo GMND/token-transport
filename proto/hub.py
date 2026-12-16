@@ -177,6 +177,26 @@ class Hub:
                 q.put(frame)
         return q
 
+    def leave(self, channel: int, node_id: str, q) -> bool:
+        """Drop one subscription (F-316-1); return True when removed.
+
+        Identity-guarded: the removal applies ONLY while the map entry
+        still maps to ``q`` — a re-registration replaced the queue, so a
+        stale-connection cleanup must never drop the NEW subscription.
+        Idempotent: a missing or already-replaced entry is a no-op
+        (returns False). Channel bookkeeping (keys, attestation, bans,
+        seq state, spool cursors) is untouched — the node may rejoin
+        later; a spool cursor drain still redelivers its backlog.
+        """
+        subs = self._subs.get(channel)
+        if subs is None or subs.get(node_id) is not q:
+            return False
+        del subs[node_id]
+        if not subs:
+            self._subs.pop(channel, None)
+        log_event("hub.leave", channel=channel, node_id=node_id)
+        return True
+
     def public_key(self, channel: int, node_id: str):
         """Return the hex public key registered for (channel, node_id), or None."""
         return self._keys.get((channel, node_id))

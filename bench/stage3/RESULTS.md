@@ -256,6 +256,16 @@ The fix is a product change (subscription cleanup on `conn_close`) — a
 candidate for a later cycle if the owner wants it. Recorded here per the
 OC-4 protocol-debugging discipline (findings against real behavior).
 
+**FIXED (Cycle-317, issue #74):** `Hub.leave` + `_ServerConn` conn_close
+cleanup shipped (identity-guarded; the `status` snapshot is live-only;
+`Hub.publish` in-process counting unchanged; wire format unchanged). The
+dead-queue numbers in the F3 row + the delivery counts in this addendum
+stay as MEASURED at `01df1ce` (point-in-time evidence, not re-run); a
+fresh dogfood run after this fix would show 0 dead-queue deliveries in
+the F3 shape. The Cloudflare Worker deployment is structurally immune
+(subscriptions ride live WebSocket attachments; a closed socket leaves
+`getWebSockets()`).
+
 ## Acceptance (unchanged)
 
 The stage acceptance stays OWNER-GATED (rule 2): issue #72 stays the

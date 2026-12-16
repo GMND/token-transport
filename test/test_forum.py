@@ -13,11 +13,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import time
 
 import pytest
 
 from proto.framing import (VERSION_V2, decode_frame, encode_frame,
                            encode_frame_v2, frame_v2_prefix)
+from proto import ttlog
 from proto.forum import (FORUM_KEYS, ForumError, ForumServer,
                          load_forum_config, validate_node_id)
 from proto.hub import StrictChannelError
@@ -440,6 +442,185 @@ def test_mcp_node_joins_forum_and_exchanges():
         stop_forum(proc)
         import shutil
         shutil.rmtree(spool, ignore_errors=True)
+
+
+# -- F-316-1: subscription cleanup on conn_close (issue #74) ------------------
+#
+# The hub does not keep dead subscribers: when a node connection closes,
+# the forum drops that subscription (identity-guarded). Frames for a
+# disconnected node then count ZERO deliveries into dead queues; the spool
+# keeps the frame; a rejoining node drains it. Real forum subprocesses,
+# nothing stubbed.
+
+def _signed_frame(channel, node_id, seq, tokens, identity):
+    """Encode one v0.2 frame signed with ``identity`` (strict-channel OK)."""
+    prefix = frame_v2_prefix(channel, node_id, seq, tokens)
+    return decode_frame(encode_frame_v2(
+        channel, node_id, seq, tokens, bytes.fromhex(identity.sign(prefix).hex())))
+
+
+def _wait_log(log_path, event, timeout=10.0):
+    """Block until ``event`` appears in the forum's ttlog; return True/False."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            for ln in Path(log_path).read_text(encoding="utf-8").splitlines():
+                if ln.strip() and json.loads(ln).get("event") == event:
+                    return True
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.05)
+    return False
+
+
+def _start_forum_server(tmp_path, **over):
+    """Run a real ForumServer in-process on a free port; return (server, addr).
+
+    ttlog is enabled into a test-local JSONL file (direct ``_state``
+    injection — the forum config schema deliberately rejects extra keys).
+    The caller MUST call ``ttlog._state``-cleanup via the returned pair.
+    """
+    cfg = {"host": "127.0.0.1", "port": 0, "registry": str(REGISTRY),
+           "spool_dir": str(tmp_path / "spool"), "default_mode": "strict",
+           "legacy_channels": [], "strict_channels": [], "public": False}
+    cfg.update(over)
+    log_path = tmp_path / "forum-ttlog.jsonl"
+    with ttlog._lock:
+        old = dict(ttlog._state)
+        ttlog._state.update({"enabled": True, "level": ttlog.INFO,
+                             "path": str(log_path),
+                             "fh": open(log_path, "a", encoding="utf-8")})
+    server = ForumServer(cfg).start()
+    host, port = server.cfg["host"], server.port
+    return server, f"{host}:{port}", log_path, old
+
+
+def _stop_forum_server(server, old):
+    """Stop an in-process forum server and restore the ttlog sink."""
+    server.stop()
+    with ttlog._lock:
+        fh = ttlog._state["fh"]
+        ttlog._state["fh"] = None
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+        ttlog._state.update({"enabled": old["enabled"],
+                             "level": old["level"], "path": old["path"],
+                             "fh": old["fh"]})
+
+
+def test_forum_disconnect_removes_subscription_and_spools(tmp_path):
+    """A closed connection's subscription is gone: 0 dead-queue deliveries.
+
+    One real forum server (in-process ForumServer + real sockets), three
+    phases: (1) sender + observer live -> 1 delivery (the observer);
+    (2) the sender disconnects -> the server drops its subscription;
+    (3) a third node publishes -> the delivery count stays 1 and the
+    observer still receives. Before the F-316-1 fix the closed sender
+    stayed subscribed and phase 3 counted 2 deliveries.
+    """
+    server, addr, log_path, old = _start_forum_server(tmp_path)
+    try:
+        host, port = addr.rsplit(":", 1)
+        # phase 1: sender + observer both live -> exactly 1 delivery
+        sender = HubClient.connect(host, int(port))
+        s_in, s_id = _join_node(sender, "clean-sender")
+        observer = HubClient.connect(host, int(port))
+        o_in, _o_id = _join_node(observer, "clean-observer")
+        f1 = _signed_frame(1002, "clean-sender", 1, [7], s_id)
+        assert sender.publish(f1) == 1
+        assert o_in.get(timeout=10).tokens == [7]
+        # phase 2: the sender closes; conn_close must drop its subscription
+        sender.close()
+        assert _wait_log(log_path, "hub.subscription_removed"), \
+            "hub.subscription_removed never logged"
+        assert "clean-sender" not in server.hub.channels().get(1002, [])
+        # phase 3: a third node publishes; only the observer is subscribed
+        other = HubClient.connect(host, int(port))
+        _other_in, o_id2 = _join_node(other, "clean-other")
+        f3 = _signed_frame(1002, "clean-other", 1, [9], o_id2)
+        assert other.publish(f3) == 1, "dead subscription still counted"
+        got = o_in.get(timeout=10)
+        assert got.sender == "clean-other" and got.tokens == [9]
+        observer.close()
+        other.close()
+    finally:
+        _stop_forum_server(server, old)
+
+
+def test_forum_rejoin_drains_spool_after_disconnect(tmp_path):
+    """Spool drains on rejoin after the cleanup (store-and-forward intact).
+
+    Alice publishes while NOBODY is subscribed (0 deliveries — the exact
+    F-316-1 scenario: her old subscription was cleaned up, so nothing
+    counts a dead queue); the frame spools. Bob then joins and drains
+    the backlog byte-exact. (A node never drains its OWN frames: the
+    spool cursor advances past them — pre-existing behavior, unchanged.)
+    """
+    server, addr, log_path, old = _start_forum_server(tmp_path)
+    try:
+        host, port = addr.rsplit(":", 1)
+        # alice joins once (registers her key + identity), then disconnects
+        alice = HubClient.connect(host, int(port))
+        _a_in, a_id = _join_node(alice, "clean-alice")
+        alice.close()
+        assert _wait_log(log_path, "hub.subscription_removed"), \
+            "alice's cleanup never logged"
+        # nobody is subscribed now: a plain connection publishes alice's
+        # frame (the strict gate checks the SENDER's registered key) ->
+        # 0 deliveries, the frame spools
+        relay = HubClient.connect(host, int(port))
+        f1 = _signed_frame(1002, "clean-alice", 1, [11], a_id)
+        assert relay.publish(f1) == 0   # spool only — zero dead queues
+        relay.close()
+        # bob joins: the spool drains alice's frame to him, byte-exact
+        bob = HubClient.connect(host, int(port))
+        b_in, _b_id = _join_node(bob, "clean-bob")
+        got = b_in.get(timeout=10)
+        assert got.sender == "clean-alice" and got.tokens == [11]
+        assert got.seq == 1 and got.version == VERSION_V2
+        # nothing left for bob: no duplicate drain on a second status peek
+        bob.close()
+    finally:
+        _stop_forum_server(server, old)
+
+
+def test_hub_leave_identity_guarded(tmp_path):
+    """Hub.leave removes ONLY its own queue; a re-join keeps the new one."""
+    from proto.hub import Hub
+
+    hub = Hub()
+    q1 = hub.join("guard-node", 1002, "k" * 64, "ab" * 32)
+    q2 = hub.join("guard-node", 1002, "k" * 64, "ab" * 32)  # re-register
+    assert hub.channels()[1002] == ["guard-node"]
+    # a STALE cleanup (old queue) must NOT drop the new subscription
+    assert hub.leave(1002, "guard-node", q1) is False
+    assert hub.channels()[1002] == ["guard-node"]
+    # the CURRENT queue removes cleanly
+    assert hub.leave(1002, "guard-node", q2) is True
+    assert 1002 not in hub.channels()
+    # idempotent: second leave is a no-op
+    assert hub.leave(1002, "guard-node", q2) is False
+    # keys + attestation survive (the node may rejoin later)
+    assert hub.public_key(1002, "guard-node") == "k" * 64
+    assert hub.attestation(1002, "guard-node") == ("k" * 64, "ab" * 32)
+
+
+def test_hub_leave_no_dead_queue_deliveries():
+    """After leave, publish counts ZERO deliveries for the left node."""
+    from proto.hub import Hub
+
+    hub = Hub()
+    q_a = hub.join("left-node", 1002, "a" * 64, "ab" * 32)
+    q_b = hub.join("stay-node", 1002, "b" * 64, "ab" * 32)
+    frame = decode_frame(encode_frame(1002, "sender", 1, [5]))
+    assert hub.publish(frame) == 2          # both subscribers
+    hub.leave(1002, "left-node", q_a)
+    assert hub.publish(frame) == 1          # only the stay-node
+    assert q_b.qsize() == 2
+    assert q_a.qsize() == 1                 # untouched by the second publish
 
 
 def _payload(result):

@@ -30,6 +30,27 @@ ROADMAP v3 Stage 2 — issue #71).
   the auto-update interaction. The sync implementation = the FIRST increment
   immediately after the alpha ships (alpha `v0.3.0-alpha.4` shipped).
 
+### Fixed
+
+- **F-316-1 — dead-queue deliveries after a node disconnects** (issue #74;
+  `proto/hub.py` + `proto/transport.py`): the hub did not clean up
+  subscriptions when a node connection closed — frames published after a
+  subscriber disconnect still counted as deliveries into the dead queue
+  (a memory leak + telemetry distortion; recorded Cycle-316, not a
+  correctness bug — the frames spool and a rejoin drains them). `Hub.leave`
+  now removes one subscription, identity-guarded (a re-registration
+  replaced the queue, so a stale cleanup never drops the NEW
+  subscription); `_ServerConn` tracks its join and calls `Hub.leave` on
+  connection close. The `status`/snapshot channel lists are live-only
+  now; `delivered` stays cumulative. `Hub.publish` counting is unchanged
+  in-process; spool + rejoin drain + wire format unchanged; the forum
+  server inherits the fix (forum = Hub + HubServer). Tests: 4 new
+  behavior tests (disconnect -> 0 dead-queue deliveries; spool drain on
+  rejoin after cleanup; identity-guarded leave; leave -> zero
+  deliveries for the left node); the MCP hub-flag test updated to the
+  live-only snapshot expectation. Suite grown to 303 tests + 33 subtests
+  (verified with `pytest --collect-only`).
+
 ## [0.3.0-alpha.4] — 2026-12-16
 
 Release-cut record (owner instruction 7761750023 item 2a — defect

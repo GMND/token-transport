@@ -460,7 +460,8 @@ class _ServerConn:
     source — a pump thread forwards every queued frame to the client as a
     ``deliver`` line, which is how live routing AND spool drains reach the
     client. One join per connection is the supported shape (a re-join
-    starts a fresh pump; the previous one stops).
+    starts a fresh pump; the previous one stops). On close the hub drops
+    this connection's subscription (F-316-1 cleanup; identity-guarded).
     """
 
     def __init__(self, hub: Hub, sock, peer: str):
@@ -471,6 +472,9 @@ class _ServerConn:
         self._file = sock.makefile("rb")
         self._write_lock = threading.Lock()
         self._pump_stop = None
+        # F-316-1: the subscription this connection created, so the
+        # cleanup on close can identify it (identity-guarded).
+        self._joined = None        # (node_id, channel, inbox queue) | None
 
     def _send(self, obj: dict) -> None:
         """Write one JSON object as one newline-terminated line (locked)."""
@@ -508,6 +512,12 @@ class _ServerConn:
             pass
         finally:
             self._stop_pump()
+            if self._joined is not None:
+                node_id, channel, q = self._joined
+                if self.hub.leave(channel, node_id, q):
+                    log_event("hub.subscription_removed", addr=self.peer,
+                              node_id=node_id, channel=channel)
+                self._joined = None
             try:
                 self.sock.close()
             except OSError:
@@ -539,6 +549,7 @@ class _ServerConn:
         channel = int(params["channel"])
         q = self.hub.join(node_id, channel, params["public_key_hex"],
                           params.get("vocab_sha256"))
+        self._joined = (node_id, channel, q)
         self._attach_pump(q)
         return {"node_id": node_id, "channel": channel}
 
