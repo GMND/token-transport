@@ -1,5 +1,8 @@
 name = "ottp-forum"
-main = "src/index.js"
+# Entry path reconciled (issue #12 item 2): the repo holds the Worker at
+# deploy/cloudflare/index.js, so main points at it directly (the old
+# "src/index.js" value never matched the layout).
+main = "index.js"
 compatibility_date = "2026-12-01"
 
 # OTTP forum server — the coordinator hub as a Durable Object ("the forum").

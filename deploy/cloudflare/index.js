@@ -48,6 +48,15 @@ const PROTOCOL = "ottp-hub/1";
 const FORUM_PROTOCOL = "ottp-forum/1";
 const NL = "\n";
 
+// Active-node census (owner instruction 7784316117 section 2; ported from
+// the Python hub eea1731 per public issue #12 item 1). A node reports its
+// version/build through the OPTIONAL join fields node_version / build_id.
+// A node that omits them is recorded "unknown" — an old node stays
+// joinable (item 12). The census counts LIVE nodes only: a disconnect
+// removes the node (webSocketClose), so it never over-reports after a
+// crash. The wire format is unchanged; old clients omit both fields.
+const CENSUS_UNKNOWN = "unknown";
+
 // -- LEB128 varint codec (mirrors proto/framing.py) --------------------------
 function writeVarint(buf, value) {
   if (value < 0) throw new Error("varint value must be non-negative");
@@ -244,6 +253,14 @@ export class ForumHub {
     sql.exec(`CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
       detail TEXT NOT NULL, ts REAL NOT NULL)`);
+    // Active-node census (issue #12 item 1): one row per live node.
+    // Additive table — an existing deployment has no rows; the first
+    // join after the redeploy fills it. Old nodes stay joinable and are
+    // recorded with version/build "unknown" (instruction item 12).
+    sql.exec(`CREATE TABLE IF NOT EXISTS census (
+      channel INTEGER NOT NULL, node_id TEXT NOT NULL,
+      version TEXT NOT NULL, build TEXT NOT NULL,
+      ws_id TEXT NOT NULL, PRIMARY KEY (channel, node_id))`);
     // Apply the startup policy: every registry channel strict by default.
     for (const [name, fam] of Object.entries(REGISTRY)) {
       const row = sql.exec(
@@ -275,7 +292,14 @@ export class ForumHub {
   // -- membership ----------------------------------------------------------------
   // Register (or re-register) a node; reset its seq state (section 9.2: a new
   // key is a new session). Returns the pending spool frames for the node.
-  join(nodeId, channel, pubkeyHex, vocabSha256) {
+  //
+  // Census fields (issue #12 item 1): wsId binds the census row to the
+  // live WebSocket (a rejoin on a new socket replaces the row; the old
+  // socket's close handler drops only its OWN row — the identity guard).
+  // nodeVersion/buildId are OPTIONAL; a missing report records
+  // "unknown" so an old node stays visible (instruction item 12).
+  join(nodeId, channel, pubkeyHex, vocabSha256, wsId,
+       nodeVersion, buildId) {
     const sql = this.sql;
     // ban check is not modelled here (moderation is a separate peer layer);
     // the hub's ban list stays an operator/in-process concern for the alpha.
@@ -286,8 +310,55 @@ export class ForumHub {
              vocabSha256 || null);
     sql.exec("DELETE FROM seqs WHERE channel = ? AND node_id = ?",
              channel, nodeId);
-    this._log("forum.join", { channel, node_id: nodeId });
+    const version = nodeVersion || CENSUS_UNKNOWN;
+    const build = buildId || CENSUS_UNKNOWN;
+    sql.exec("INSERT OR REPLACE INTO census " +
+             "(channel, node_id, version, build, ws_id) VALUES (?, ?, ?, ?, ?)",
+             channel, nodeId, version, build, wsId);
+    this._log("forum.join", { channel, node_id: nodeId, version, build,
+                              active: this.censusNodes(channel).length });
     return this.pendingFor(channel, nodeId);
+  }
+
+  // -- active-node census (issue #12 item 1; mirrors proto/hub.py census()) --
+  // Drop ONE live node's census row, identity-guarded: the row is removed
+  // only while it still belongs to THIS WebSocket. A stale-connection
+  // cleanup (a close event that arrives after the node re-joined on a new
+  // socket) must never drop the new entry.
+  _censusDrop(channel, nodeId, wsId) {
+    // One canonical statement shape: the row lookup and the delete share
+    // it, so a row is only ever read and removed in the same form.
+    const row = this.sql.exec(
+      "SELECT node_id, ws_id FROM census WHERE channel = ? AND node_id = ?",
+      channel, nodeId).toArray()[0];
+    if (row && row.ws_id === wsId) {
+      this.sql.exec("DELETE FROM census WHERE channel = ? AND node_id = ? " +
+                    "AND ws_id = ?", channel, nodeId, wsId);
+    }
+  }
+
+  // The live census entries of one channel, sorted by node id.
+  censusNodes(channel) {
+    return this.sql.exec(
+      "SELECT node_id, version, build FROM census WHERE channel = ? " +
+      "ORDER BY node_id", channel).toArray();
+  }
+
+  // The active-node census snapshot: {channel: {count, nodes}} where each
+  // node entry carries node_id + the reported version/build ("unknown"
+  // when the node reported neither — item 12). Same shape as the Python
+  // hub census() (HubClient.census() over the transport reads this key).
+  census() {
+    const out = {};
+    const chans = this.sql.exec(
+      "SELECT DISTINCT channel FROM census").toArray();
+    for (const { channel } of chans) {
+      const nodes = this.censusNodes(channel)
+        .map(r => ({ node_id: r.node_id, version: r.version,
+                     build: r.build }));
+      out[channel] = { count: nodes.length, nodes };
+    }
+    return out;
   }
 
   // -- spool ---------------------------------------------------------------------
@@ -397,7 +468,8 @@ export class ForumHub {
         this.markDelivered(frame.channel, meta.node_id, idx);
     }
     this._log("forum.publish", { channel: frame.channel, sender: frame.sender,
-                                 seq: frame.seq, deliveries, spool_index: idx });
+                                 seq: frame.seq, deliveries, spool_index: idx,
+                                 active: this.censusNodes(frame.channel).length });
     return { deliveries, spool_index: idx };
   }
 
@@ -412,6 +484,10 @@ export class ForumHub {
     const modes = {};
     for (const row of this.sql.exec("SELECT channel, mode FROM modes").toArray())
       modes[row.channel] = row.mode;
+    // Active-node census (issue #12 item 1): per-channel live-node counts
+    // + the reported version/build of every live node. Additive key; the
+    // existing channels/modes fields are unchanged.
+    const census = this.census();
     const events = this.sql.exec(
       "SELECT kind, detail, ts FROM events ORDER BY id DESC LIMIT 50").toArray();
     return {
@@ -422,6 +498,7 @@ export class ForumHub {
         Object.entries(REGISTRY).map(([n, f]) => [f.channel, n])),
       channels,
       modes,
+      census,
       spool: true,
       recent_events: events.map(e => ({ kind: e.kind, detail: e.detail,
                                         ts: e.ts })),
@@ -449,8 +526,11 @@ export class ForumHub {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.state.acceptWebSocket(server); // hibernation-aware
-    server.serializeAttachment({ node_id: null, channel: null });
-    this._log("forum.ws_open", {});
+    // A stable per-socket id binds the census row to THIS connection
+    // (the identity guard: a close event drops only its own row).
+    const wsId = "ws-" + crypto.randomUUID();
+    server.serializeAttachment({ node_id: null, channel: null, ws_id: wsId });
+    this._log("forum.ws_open", { ws_id: wsId });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -484,9 +564,14 @@ export class ForumHub {
       const channel = parseInt(params.channel, 10);
       if (!nodeId || isNaN(channel))
         throw new Error("join requires node_id + channel");
+      // Census fields are OPTIONAL (item 12): an old client sends neither,
+      // and the hub records "unknown" for it. The wire bytes are unchanged.
+      const wsMeta = ws.deserializeAttachment() || {};
       const pending = this.join(nodeId, channel, params.public_key_hex,
-                                params.vocab_sha256);
-      ws.serializeAttachment({ node_id: nodeId, channel });
+                                params.vocab_sha256, wsMeta.ws_id || null,
+                                params.node_version, params.build_id);
+      ws.serializeAttachment({ node_id: nodeId, channel,
+                               ws_id: wsMeta.ws_id || null });
       // drain the spool into this connection now (deliver pushes)
       for (const frame of pending)
         ws.send(JSON.stringify({ deliver: frameToWireHex(frame) }));
@@ -520,7 +605,16 @@ export class ForumHub {
 
   webSocketClose(ws, code, reason, wasClean) {
     const meta = ws.deserializeAttachment();
-    this._log("forum.ws_close", { code, node_id: meta ? meta.node_id : null });
+    // Census parity (issue #12 item 1): the leaving node leaves the census
+    // too, under the identity guard (a stale close never drops the current
+    // entry of a node that re-joined on a new socket).
+    if (meta && meta.node_id != null && meta.channel != null) {
+      this._censusDrop(meta.channel, meta.node_id, meta.ws_id);
+    }
+    this._log("forum.ws_close", { code, node_id: meta ? meta.node_id : null,
+                                  active: meta && meta.channel != null
+                                    ? this.censusNodes(meta.channel).length
+                                    : null });
   }
 
   webSocketError(ws, error) {

@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 // Extract the pure functions by evaluating the module source in a sandbox
 // that stubs the DO/Worker classes. Simplest: re-implement the import by
 // stripping the export class/default and eval-ing the rest.
-const src = readFileSync("src/index.js", "utf8");
+// Path resolved relative to THIS file (the entry path was reconciled to
+// index.js per issue #12 item 2; the old "src/index.js" never existed).
+const src = readFileSync(new URL("./index.js", import.meta.url), "utf8");
 
 // Build a test harness: stub crypto.subtle (verifySignature needs it), then
 // eval the module body with exports removed.

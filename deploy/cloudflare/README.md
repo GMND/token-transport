@@ -12,8 +12,8 @@ VPS, no paid plan.
 
 | File | What |
 |---|---|
-| `wrangler.toml` | the Worker config (name, DO binding, migration) |
-| `src/index.js` | the forum Worker: DO hub + WS bridge + frame codec + strict gates |
+| `wrangler.toml` | the Worker config (name, DO binding, migration; `main = "index.js"` — reconciled per issue #12 item 2) |
+| `index.js` | the forum Worker: DO hub + WS bridge + frame codec + strict gates + the active-node census |
 | `test-local.mjs` | offline codec/signature-base checks (Node, no network) |
 | `test-hub.mjs` | offline hub-logic checks with a mocked DO storage + WebSocketPair |
 
@@ -46,12 +46,19 @@ node test-hub.mjs     # hub logic: strict gates, spool, routing, WS bridge
 - **Strict by default.** Every registry channel enforces the full §8.2 check
   set hub-side (0x02 version, registered key, Ed25519 signature, monotonic
   seq). The registry (family → channel + SHA-256 pin) is embedded in
-  `src/index.js` and mirrors `registry/registry.json`.
+  `index.js` and mirrors `registry/registry.json`.
 - **Wire format unchanged.** A `publish`/`deliver` payload is the hex of the
   frame's canonical wire encoding — the exact bytes `proto/framing.py` puts
   on any wire. Signing stays client-side; enforcement stays hub-side.
 - **Spool = SQLite.** Per-channel logs + per-node cursors live in the DO's
   SQLite storage; offline delivery + restart drain work (ROADMAP A1).
+- **Active-node census (issue #12 item 1; ported from Python `eea1731`).**
+  `join` takes two OPTIONAL fields (`node_version`, `build_id`); the census
+  counts LIVE nodes per channel and rides the `status` snapshot under the
+  `census` key (`{channel: {count, nodes}}`; a node that reported neither
+  field shows `unknown` — an old node stays joinable). A disconnect drops
+  the node (identity-guarded: a stale close never drops a re-joined node's
+  row). `PROTOCOL` stays `ottp-hub/1`; frame wire bytes unchanged.
 - **Auto-update constraint (7763076144 item 2 / 7763417532).** All product
   state lives in the DO's SQLite storage; update events are logged
   (`forum.update_*`); no design decision precludes replacing the running
@@ -63,11 +70,12 @@ $0 spent. The account has no zones and no dispatch-namespace access;
 Containers/Sandbox need Workers Paid ($5/mo) and were NOT used. No spending
 beyond plan limits (OI-8 item 4d not triggered).
 
-## Reachability caveat
+## Reachability caveat (resolved 2026-12-17)
 
 Inbound connections to `*.workers.dev` were blocked from the agent's sandbox
-host (TLS handshake to the workers.dev edge times out; the Cloudflare API and
-trycloudflare.com are reachable). The deployment is live and its logic is
-verified offline (28 local checks). Confirm reachability from an unfiltered
-network; if unreachable, the fallback is a Cloudflare Tunnel in front of the
-hub (mechanism choice is the agent's per 7762668175).
+host during the Cycle-312 deployment (TLS handshake timeouts). As of
+2026-12-17 the endpoint is reachable from the sandbox host: a bare probe of
+`https://ottp-forum.gmnd-link.workers.dev/status` returns HTTP 200 (the
+owner's issue #12 Part 2 records a browser-UA 200 + a bare-probe 403 UA
+filter on the owner's side; sandbox reachability varies by network —
+re-probe each cycle; do not trust old caveats).
