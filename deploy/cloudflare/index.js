@@ -489,10 +489,16 @@ export class ForumHub {
 
   // -- observability ----------------------------------------------------------------
   status() {
+    // The channels snapshot carries JOINED nodes only (the local hub
+    // contract: proto/transport.py _do_status iterates hub.channels(),
+    // which holds joined subscriptions). A connected-but-unjoined socket
+    // has no node_id; listing it under a "null" key breaks the product
+    // client (HubClient.channels() does int(ch) on every key — found in
+    // the Cycle-320 post-deploy verification).
     const channels = {};
     for (const ws of this.state.getWebSockets()) {
       const meta = ws.deserializeAttachment();
-      if (!meta) continue;
+      if (!meta || meta.node_id == null || meta.channel == null) continue;
       (channels[meta.channel] = channels[meta.channel] || []).push(meta.node_id);
     }
     const modes = {};

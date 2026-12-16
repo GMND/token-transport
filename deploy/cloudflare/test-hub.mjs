@@ -345,6 +345,16 @@ console.log(failures === 0 ? "ALL HUB CHECKS PASS" : failures + " FAILURES");
   check("ws upgrade returns 101", resp && resp.status === 101);
   check("ws accepted into hibernation", accepted.length === 1);
   const ws = accepted[0];
+  // a connected-but-unjoined socket must NOT appear in the channels
+  // snapshot (the local hub lists joined nodes only; a "null" key breaks
+  // the product client's int(ch) — Cycle-320 post-deploy finding)
+  {
+    const stPre = hub.status();
+    check("unjoined socket absent from channels",
+          !("null" in stPre.channels) &&
+          !Object.values(stPre.channels).some(a => a.includes(null)),
+          JSON.stringify(stPre.channels));
+  }
   // hello handshake over WS — the handshake contract: result["protocol"]
   // must EQUAL the product client's PROTOCOL constant (the integer 1;
   // proto/transport.py HubClient.connect raises "hub protocol mismatch"
