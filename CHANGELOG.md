@@ -15,6 +15,20 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
+## [0.3.0-alpha.4] — 2026-12-16
+
+Release-cut record (owner instruction 7761750023 item 2a — defect
+protocol, the alpha.3 precedent): the Cycle-314 rule-4 verification of
+the release-page instructions (issue #5) showed the alpha.3 artifact
+(wheel built from tag `f78a79a`) lacks `proto/forum.py` +
+`proto/updater.py` — both landed AFTER that tag (`781d581` forum base,
+`1c69603` auto-update). Measured from the release-page wheel in a fresh
+venv: `python -m proto.forum` -> `No module named proto.forum`. The
+current shippable alpha lacked the alpha-scope core (forum server +
+auto-update). This release carries it: the [0.3.0-alpha.4] section below
+records everything that was already on main; the artifact now matches
+the product. No wire-format change. PyPI stays untouched (OI-5).
+
 ### Added
 
 - **Hub auto-update** (`proto/updater.py`, issue #4; owner instruction

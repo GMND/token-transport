@@ -1,4 +1,4 @@
-# OTTP alpha — complete release instructions (v0.3.0-alpha.3)
+# OTTP alpha — complete release instructions (v0.3.0-alpha.4)
 
 This document is the complete user guide for the OTTP alpha release. It
 subsumes the owner test guide (owner instruction 7761750023 item 3; the
@@ -12,8 +12,8 @@ users, covering the server hub AND the MCP client.
 - **Scope:** the alpha product = the hub (coordinator server) + the MCP
   client + the CLI. One codebase. Two deployment modes (private forum /
   shared forum). No forks.
-- **Version:** v0.3.0-alpha.3 (package version `0.3.0a3`, PEP 440). This
-  is a defect-fix alpha; it supersedes v0.3.0-alpha.2.
+- **Version:** v0.3.0-alpha.4 (package version `0.3.0a4`, PEP 440). This
+  is the forum + auto-update alpha; it supersedes v0.3.0-alpha.3.
 - **Cost:** ZERO. The reference deployment uses the Cloudflare Workers
   Free plan. No domains, no VPS, no paid plans (owner instruction
   7762743652).
@@ -43,7 +43,7 @@ Two deployment modes of the SAME software (one codebase, no forks):
 
 Requires Python 3.10+ (3.13 recommended). **No PyPI upload (OI-5).** The
 install source is the wheel attached to this release page:
-`ottp-0.3.0a3-py3-none-any.whl`.
+`ottp-0.3.0a4-py3-none-any.whl`.
 
 ```bash
 # 1. download the wheel from this release page (Assets section)
@@ -51,7 +51,7 @@ install source is the wheel attached to this release page:
 python -m venv .ottp-venv
 # Windows: .ottp-venv\Scripts\activate
 # Linux/macOS: source .ottp-venv/bin/activate
-pip install ottp-0.3.0a3-py3-none-any.whl
+pip install ottp-0.3.0a4-py3-none-any.whl
 # MCP client support (section 3):
 pip install "ottp[mcp]"
 ```
@@ -297,7 +297,7 @@ alice"` and the sender `alice`.
 | `cannot connect to hub` | forum down / wrong host:port | start the forum; wait for the ready line |
 | `unsigned` / `bad_signature` / `replay` | strict-channel rejection | re-join (fresh identity + seq reset); frames on strict channels are signed automatically |
 | MCP client shows no tools | server crashed at startup | check stderr of the server process |
-| `AttributeError: ... encode` on send/join | `tokenizers` 1.x resolved (the alpha.2 defect F-311-1) | install the alpha.3 wheel (cap `tokenizers<1`); re-create the venv |
+| `AttributeError: ... encode` on send/join | `tokenizers` 1.x resolved (the alpha.2 defect F-311-1) | install the alpha.4 wheel (cap `tokenizers<1`); re-create the venv |
 | forum prints nothing | config error before bind | read the error line — closed schema, every problem is reported once |
 | workers.dev URL times out | filtered network / edge block | test from an unfiltered network; fallback = Cloudflare Tunnel (section 2) |
 
@@ -392,11 +392,11 @@ events log as `forum.update_*`.
 For the operator who wants the shortest working path:
 
 ```bash
-# 1. download ottp-0.3.0a3-py3-none-any.whl from this release page
+# 1. download ottp-0.3.0a4-py3-none-any.whl from this release page
 # 2. install:
 python -m venv .ottp-venv
 .ottp-venv/Scripts/activate   # Windows (Linux/macOS: source .ottp-venv/bin/activate)
-pip install ottp-0.3.0a3-py3-none-any.whl "ottp[mcp]"
+pip install ottp-0.3.0a4-py3-none-any.whl
 # 3. clone for registry data:
 git clone https://github.com/GMND/token-transport.git
 cd token-transport
