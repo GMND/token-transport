@@ -335,9 +335,10 @@ Behavior (one cycle, per release):
    GitHub excludes pre-releases there (defect F-314-1, issue #6).
 2. **Integrity** — SHA-256 verify BEFORE applying. Every release must
    carry an `ottp-update.sha256` asset (one line per artifact:
-   `<sha256-hex>  <artifact-name>`). A release WITHOUT the asset is
-   refused by default (`auto_update_allow_missing_pins` overrides; a
-   WARNING event fires either way).
+   `<sha256-hex>  <artifact-name>`; the alpha.4 release is the model —
+   wheel + sdist + pin asset). A release WITHOUT the asset is refused by
+   default (`auto_update_allow_missing_pins` overrides; a WARNING event
+   fires either way).
 3. **Apply** — the verified artifact installs with pip; the forum process
    restarts gracefully into the new version.
 4. **Rollback** — a state snapshot (config + registry + state tree, with a
