@@ -15,6 +15,48 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ## [Unreleased]
 
+## [0.3.0-alpha.3] — 2026-12-16
+
+Release-cut record (owner instruction 7761750023 item 2a — defect
+protocol): the alpha.2 build + fresh-venv verification surfaced defect
+F-311-1 (the `tokenizers` dependency had no upper bound; `tokenizers`
+1.0.0 removed the `.encode()`/`.decode()` API the product calls; fresh
+installs of the alpha artifact failed at join/send). No alpha.2 release
+asset was ever uploaded; this release supersedes the alpha.2 tag. It
+also carries the tested Stage-3 tooling that landed after alpha.2
+(aggregation + dogfooding runners, `ottp-mcp --hub`). No wire-format
+change. PyPI stays untouched (OI-5 — first upload remains
+`ottp==0.3.0b1` behind the explicit owner go-instruction).
+
+### Fixed
+
+- **F-311-1 — `tokenizers` dependency cap** (`pyproject.toml`, issue #2):
+  `tokenizers>=0.20` had no upper bound. As of 2026-12-16, pip resolves
+  the constraint to `tokenizers` 1.0.0, which removed the `.encode()`/
+  `.decode()` API that `proto/node.py` + `tt_mcp/` call — a fresh install
+  of the alpha artifact failed at join/send with `AttributeError:
+  'tokenizers.Tokenizer' object has no attribute 'encode'` (39 of 212
+  tests failed on the first fresh-venv run). Capped at
+  `tokenizers>=0.20,<1` — `tokenizers` 0.23.3 resolves. Verified on a
+  fresh Windows venv (Python 3.13.13): full suite 213 passed + 33
+  subtests with the `mcp` extra installed (212 + 33 + 1 skipped without
+  it); 5-phase demo exit 0; CLI + independent-hub send/receive smoke
+  green against the INSTALLED wheel.
+
+### Changed
+
+- **Package version `0.3.0a2` -> `0.3.0a3`** (`pyproject.toml`, PEP 440).
+  No protocol change; the `0x02` wire version is unchanged.
+
+### Known limitations (alpha scope)
+
+- The **sdist** ships `test/` but not `registry/` — the pinned tokenizer
+  family table + tokenizer files live in the git checkout, not the
+  package. The full test suite therefore runs from a git checkout
+  (the CI path), not from an unpacked sdist. The **wheel** is the install
+  artifact; runtime data (registry, tokenizer files) is supplied by the
+  deployment checkout. Documented here so the alpha report can name it.
+
 ### Added
 
 - **Stage-3 telemetry aggregation tool** (`bench/stage3/aggregate.py`,
@@ -49,6 +91,10 @@ ROADMAP v3 Stage 2 — issue #71).
   0 duplicates; findings F-259-1 fixed / F-259-2 documented).
 - Behavior tests grown to 232 tests + 33 subtests (+18 Stage-3 aggregation
   tests from #72; +1 MCP `--hub` attachment test from #72).
+- This release adds no new tests; the count is unchanged from `main`
+  (verified with `pytest --collect-only`: 232 tests + 33 subtests). The
+  F-311-1 fix is a dependency cap, not a code change.
+
 
 ## [0.3.0-alpha.2] — 2026-12-15
 
