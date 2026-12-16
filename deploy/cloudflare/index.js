@@ -48,6 +48,16 @@ const PROTOCOL = "ottp-hub/1";
 const FORUM_PROTOCOL = "ottp-forum/1";
 const NL = "\n";
 
+// The JSONL line terminator for every hub->client push/response line.
+// The product client (proto/transport.py) reads responses as JSONL LINES
+// (socket.makefile iteration) — a response without the trailing newline
+// never surfaces to the client reader. The Python hub terminates every
+// line with \n (proto/transport.py _send/_send_line); the WS bridge must
+// match or the product CLI cannot talk to the Worker over WebSocket.
+function wsLine(obj) {
+  return JSON.stringify(obj) + NL;
+}
+
 // Active-node census (owner instruction 7784316117 section 2; ported from
 // the Python hub eea1731 per public issue #12 item 1). A node reports its
 // version/build through the OPTIONAL join fields node_version / build_id.
@@ -457,7 +467,7 @@ export class ForumHub {
       if (!meta || meta.node_id === frame.sender) continue;
       if (meta.channel !== frame.channel) continue;
       try {
-        ws.send(JSON.stringify({ deliver: frameToWireHex(frame) }));
+        ws.send(wsLine({ deliver: frameToWireHex(frame) }));
         deliveries += 1;
       } catch (e) { /* a dead socket is drained by the spool on rejoin */ }
     }
@@ -539,8 +549,8 @@ export class ForumHub {
     try {
       msg = JSON.parse(message);
     } catch (e) {
-      ws.send(JSON.stringify({ ok: false, exc: "ValueError",
-                               message: "malformed JSON request line" }));
+      ws.send(wsLine({ ok: false, exc: "ValueError",
+                       message: "malformed JSON request line" }));
       return;
     }
     const rid = msg.id;
@@ -548,11 +558,11 @@ export class ForumHub {
     const params = msg.params || {};
     try {
       const result = await this._dispatch(ws, method, params);
-      ws.send(JSON.stringify({ id: rid, ok: true, result }));
+      ws.send(wsLine({ id: rid, ok: true, result }));
     } catch (e) {
-      ws.send(JSON.stringify({ id: rid, ok: false,
-                               exc: e.name || "Error", message: String(e.message || e),
-                               reason: e.reason || null }));
+      ws.send(wsLine({ id: rid, ok: false,
+                       exc: e.name || "Error", message: String(e.message || e),
+                       reason: e.reason || null }));
     }
   }
 
@@ -574,7 +584,7 @@ export class ForumHub {
                                ws_id: wsMeta.ws_id || null });
       // drain the spool into this connection now (deliver pushes)
       for (const frame of pending)
-        ws.send(JSON.stringify({ deliver: frameToWireHex(frame) }));
+        ws.send(wsLine({ deliver: frameToWireHex(frame) }));
       return { node_id: nodeId, channel };
     }
     if (method === "publish") {

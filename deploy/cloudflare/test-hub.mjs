@@ -162,9 +162,17 @@ class MockExec {
 }
 
 // ---- mock WebSocketPair + sockets ----
+const allSockets = [];
 class MockWS {
-  constructor() { this.sent = []; this.attachment = null; this.closed = false; }
-  send(data) { this.sent.push(JSON.parse(data)); }
+  constructor() { this.sent = []; this.raw = []; this.attachment = null; this.closed = false; allSockets.push(this); }
+  send(data) {
+    // Record the raw line: every hub->client line must be JSONL-
+    // terminated (the product client reads makefile lines - a response
+    // without the trailing \n never surfaces to it; found in the
+    // Cycle-320 post-deploy verification against the live Worker).
+    this.raw.push(data);
+    this.sent.push(JSON.parse(data));
+  }
   serializeAttachment(a) { this.attachment = a; }
   deserializeAttachment() { return this.attachment; }
   accept() {}
@@ -403,4 +411,19 @@ console.log(failures === 0 ? "ALL HUB CHECKS PASS" : failures + " FAILURES");
 }
 
 console.log(failures === 0 ? "ALL HUB+WS CHECKS PASS" : failures + " FAILURES");
+
+// 13. every hub->client WS line is JSONL-terminated (the product client
+// reads makefile lines; an unterminated line never surfaces to it).
+{
+  let total = 0, bad = 0;
+  for (const ws of allSockets) {
+    for (const line of ws.raw) {
+      total++;
+      if (!line.endsWith("\n")) bad++;
+    }
+  }
+  check("all ws lines newline-terminated", total > 0 && bad === 0,
+        `${total} lines, ${bad} unterminated`);
+}
+
 process.exit(failures === 0 ? 0 : 1);
