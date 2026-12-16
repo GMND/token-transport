@@ -45,6 +45,10 @@ const REGISTRY = {
   glm:      { channel: 1005, sha256: "", vocab_sha256: "" },
 };
 const PROTOCOL = "ottp-hub/1";
+// The hello-handshake protocol NUMBER (proto/transport.py PROTOCOL = 1).
+// The client compares result["protocol"] against THIS integer; the string
+// form "ottp-hub/1" is the dialect NAME, not the handshake value.
+const PROTOCOL_VERSION = 1;
 const FORUM_PROTOCOL = "ottp-forum/1";
 const NL = "\n";
 
@@ -567,8 +571,17 @@ export class ForumHub {
   }
 
   async _dispatch(ws, method, params) {
-    if (method === "hello")
-      return { protocol: PROTOCOL, forum: FORUM_PROTOCOL, spool: true };
+    if (method === "hello") {
+      // The handshake contract (proto/transport.py HubClient.connect):
+      // result["protocol"] must EQUAL the client's PROTOCOL constant
+      // (the integer 1) or the client raises "hub protocol mismatch".
+      // The Python hub returns {"protocol": PROTOCOL, "pid", "spool"};
+      // the WS bridge must match. (Found in the Cycle-320 post-deploy
+      // verification: the string form blocked every product client;
+      // the owner's joint test used a different bridge and missed it.)
+      return { protocol: PROTOCOL_VERSION, forum: FORUM_PROTOCOL,
+               spool: true };
+    }
     if (method === "join") {
       const nodeId = params.node_id;
       const channel = parseInt(params.channel, 10);

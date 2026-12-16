@@ -345,10 +345,15 @@ console.log(failures === 0 ? "ALL HUB CHECKS PASS" : failures + " FAILURES");
   check("ws upgrade returns 101", resp && resp.status === 101);
   check("ws accepted into hibernation", accepted.length === 1);
   const ws = accepted[0];
-  // hello handshake over WS
+  // hello handshake over WS — the handshake contract: result["protocol"]
+  // must EQUAL the product client's PROTOCOL constant (the integer 1;
+  // proto/transport.py HubClient.connect raises "hub protocol mismatch"
+  // on any other value — found in the Cycle-320 post-deploy verification).
   await hub.webSocketMessage(ws, JSON.stringify({ id: 1, method: "hello", params: {} }));
   const hello = ws.sent.find(m => m.id === 1);
-  check("ws hello ok", hello && hello.ok && hello.result.protocol === "ottp-hub/1");
+  check("ws hello ok", hello && hello.ok);
+  check("ws hello protocol is the handshake int", hello && hello.result.protocol === 1,
+        hello && JSON.stringify(hello.result));
   check("ws hello forum protocol", hello.result.forum === "ottp-forum/1");
   // join over WS
   await hub.webSocketMessage(ws, JSON.stringify({ id: 2, method: "join",
