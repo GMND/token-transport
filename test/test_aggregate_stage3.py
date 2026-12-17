@@ -267,6 +267,9 @@ class TestRejections:
 
     def test_all_anomaly_events_censused(self):
         recs = [
+            # F-259-2: the hub-side malformed-request-line event is part of
+            # the rejection census (it completes the client-side pair).
+            _rec(0.5, "hub.bad_request_line", level="WARNING", addr="x"),
             _rec(1.0, "transport.bad_line", level="WARNING", addr="x"),
             _rec(2.0, "transport.bad_frame", level="WARNING", addr="x"),
             _rec(3.0, "transport.reader_end", addr="x"),
@@ -276,6 +279,7 @@ class TestRejections:
             _rec(6.0, "hub.ban_applied", target="t", channel=1002),
         ]
         rj = agg.aggregate(recs)["rejections"]
+        assert rj["hub.bad_request_line"] == 1
         assert rj["transport.bad_line"] == 1
         assert rj["transport.bad_frame"] == 1
         assert rj["transport.reader_end"] == 1

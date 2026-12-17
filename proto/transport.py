@@ -525,8 +525,23 @@ class _ServerConn:
                     continue
                 try:
                     msg = json.loads(line.decode("utf-8"))
+                    if not isinstance(msg, dict):
+                        # A JSON non-object is a malformed request
+                        # line too. Before this guard "[1,2]" parsed
+                        # fine and then .get() raised AttributeError
+                        # INSIDE the except clause, which escapes the
+                        # request loop and kills the connection.
+                        raise ValueError("request line is not a JSON object")
                     rid = msg.get("id")
                 except (ValueError, UnicodeDecodeError, AttributeError):
+                    # F-259-2: answer AND record. The response is
+                    # unchanged; the WARNING event completes the
+                    # hub-side rejection census (the client side
+                    # already logs transport.bad_line for the mirror
+                    # case). The line itself is NEVER logged: a bad
+                    # line can carry secrets.
+                    log_event("hub.bad_request_line", level="WARNING",
+                              addr=self.peer)
                     self._send({"ok": False, "exc": "ValueError",
                                 "message": "malformed JSON request line"})
                     continue

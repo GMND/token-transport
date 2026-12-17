@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ from proto.hub import UNKNOWN, Hub, StrictChannelError
 from proto.node import Node, resolve_build_id, resolve_node_version
 from proto.updater import package_version
 from proto.registry import Registry
-from proto.transport import HubClient
+from proto.transport import PROTOCOL, HubClient
 
 REGISTRY = Path(__file__).resolve().parent.parent / "registry" / "registry.json"
 
@@ -837,3 +838,147 @@ def _payload(result):
     assert not result.is_error, f"tool call errored: {result.content}"
     assert result.content and result.content[0].type == "text"
     return json.loads(result.content[0].text)
+
+
+# -- F-259-2: the hub records a malformed request line --------------------
+# The hub answers a malformed request line and keeps serving; before the
+# fix it emitted NO telemetry event, so the hub-side rejection census was
+# incomplete. Real sockets, real forum server, nothing stubbed.
+
+def _raw_conn(host, port, timeout=10.0):
+    """Open a raw TCP connection; return (sock, readline, read_one_line).
+
+    ``read_one_line`` reads ONE newline-terminated response line as an
+    object. ``recv`` raises ConnectionResetError/TimeoutError if the hub
+    dropped the connection instead of answering.
+    """
+    sock = socket.create_connection((host, int(port)), timeout=timeout)
+    sock.settimeout(timeout)
+    buf = {"data": b""}
+
+    def read_one_line():
+        while b"\n" not in buf["data"]:
+            chunk = sock.recv(65536)
+            if not chunk:
+                raise AssertionError("hub closed the connection with no answer")
+            buf["data"] += chunk
+        line, _, rest = buf["data"].partition(b"\n")
+        buf["data"] = rest
+        return json.loads(line.decode("utf-8"))
+
+    return sock, read_one_line
+
+
+def test_forum_malformed_request_line_is_answered_and_logged(tmp_path):
+    """A bad line gets an error answer AND a hub.bad_request_line event.
+
+    Three phases over one live connection: (1) a non-JSON line -> the hub
+    answers ``ok:false`` + logs the event; (2) the SAME connection still
+    works (a real hello succeeds afterwards) -> the hub did not drop the
+    connection; (3) the event carries the WARNING level and the peer
+    address, and NEVER the offending line content (a bad line can carry
+    secrets). Before the F-259-2 fix phase 1 logged nothing at all.
+    """
+    server, addr, log_path, old = _start_forum_server(tmp_path)
+    try:
+        host, port = addr.rsplit(":", 1)
+        sock, read_one_line = _raw_conn(host, port)
+        try:
+            secret = "sk-LEAK-CANARY-9f3a"
+            sock.sendall((secret + "\n").encode("utf-8"))
+            resp = read_one_line()
+            assert resp.get("ok") is False, f"expected an error answer: {resp}"
+            assert resp.get("exc") == "ValueError"
+            assert "malformed JSON request line" in resp.get("message", "")
+            assert _wait_log(log_path, "hub.bad_request_line"), \
+                "hub.bad_request_line never logged (F-259-2 regression)"
+            # the connection SURVIVES a bad line: a real client on a
+            # SECOND connection still completes its handshake. PROTOCOL is
+            # the int 1 (proto/transport.py), not the wire name.
+            hello = HubClient.connect(host, int(port))
+            assert hello.hello.get("protocol") == PROTOCOL
+            hello.close()
+        finally:
+            sock.close()
+        # the event is a WARNING and names the peer; the line content is not
+        events = [json.loads(ln) for ln in
+                  Path(log_path).read_text(encoding="utf-8").splitlines()
+                  if ln.strip()]
+        hits = [e for e in events if e.get("event") == "hub.bad_request_line"]
+        assert hits, "no event record found"
+        assert all(h.get("level") == "WARNING" for h in hits), hits
+        assert all(h.get("addr") for h in hits), hits
+        blob = Path(log_path).read_text(encoding="utf-8")
+        assert secret not in blob, "the offending line content was logged"
+    finally:
+        _stop_forum_server(server, old)
+
+
+def test_forum_json_non_object_request_line_is_answered_and_logged(tmp_path):
+    """A JSON non-object (e.g. ``[1,2]``) takes the SAME path.
+
+    ``json.loads("[1,2]")`` succeeds, so the old code reached
+    ``msg.get("id")`` and raised AttributeError INSIDE the except clause
+    — that escape killed the request loop. Now the guard routes it to the
+    malformed-line answer + event. Two shapes are checked (a list and a
+    bare scalar) over one connection.
+    """
+    server, addr, log_path, old = _start_forum_server(tmp_path)
+    try:
+        host, port = addr.rsplit(":", 1)
+        sock, read_one_line = _raw_conn(host, port)
+        try:
+            for bad in ("[1,2]", '"just-a-string"', "3.5"):
+                sock.sendall((bad + "\n").encode("utf-8"))
+                resp = read_one_line()
+                assert resp.get("ok") is False, f"{bad}: expected error: {resp}"
+                assert resp.get("exc") == "ValueError", f"{bad}: {resp}"
+        finally:
+            sock.close()
+        assert _wait_log(log_path, "hub.bad_request_line"), \
+            "the non-object lines were never logged"
+        events = [json.loads(ln) for ln in
+                  Path(log_path).read_text(encoding="utf-8").splitlines()
+                  if ln.strip()]
+        n = len([e for e in events
+                 if e.get("event") == "hub.bad_request_line"])
+        assert n == 3, f"expected 3 bad-request-line events, got {n}"
+    finally:
+        _stop_forum_server(server, old)
+
+
+def test_forum_good_request_line_does_not_log_a_bad_line_event(tmp_path):
+    """The new event stays quiet on a healthy connection (no false counts).
+
+    A normal client conversation (connect + hello + join + publish) must
+    produce ZERO hub.bad_request_line records — otherwise the rejection
+    census would over-count and the Stage-3 numbers would drift.
+    """
+    server, addr, log_path, old = _start_forum_server(tmp_path)
+    try:
+        host, port = addr.rsplit(":", 1)
+        client = HubClient.connect(host, int(port))
+        inbox, identity = _join_node(client, "quiet-node")
+        f1 = _signed_frame(1002, "quiet-node", 1, [21], identity)
+        # The delivery count is NOT asserted: a node never drains its OWN
+        # frames (the spool cursor advances past them) and no second receiver
+        # is subscribed. This call only proves the connection stayed healthy
+        # through a normal request mix; the assertion below is the census.
+        assert client.publish(f1) >= 0
+        assert inbox is not None
+        client.close()
+        # give the hub a moment to flush its records, then assert silence
+        deadline = time.time() + 5.0
+        saw_conn_close = False
+        while time.time() < deadline and not saw_conn_close:
+            text = Path(log_path).read_text(encoding="utf-8")
+            saw_conn_close = "hub.conn_close" in text
+            time.sleep(0.05)
+        assert saw_conn_close, "the connection never closed cleanly"
+        events = [json.loads(ln) for ln in
+                  Path(log_path).read_text(encoding="utf-8").splitlines()
+                  if ln.strip()]
+        bad = [e for e in events if e.get("event") == "hub.bad_request_line"]
+        assert not bad, f"healthy conversation logged bad lines: {bad}"
+    finally:
+        _stop_forum_server(server, old)

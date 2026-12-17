@@ -50,6 +50,23 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Fixed
 
+- **F-259-2 - the hub did not record a malformed request line**
+  (`proto/transport.py`; owner instruction 7794992884 item 1, which lifted
+  the Cycle-259 deferral for this item only): the hub answered a malformed
+  request line with an error response but emitted NO telemetry event, so the
+  hub-side rejection census was incomplete. `_ServerConn.serve` now emits
+  `hub.bad_request_line` (WARNING, with the peer address) on that path, and a
+  JSON non-object line (`[1,2]`, `"text"`, `3.5`) is routed to the same path -
+  previously `json.loads` succeeded, `.get()` raised AttributeError INSIDE the
+  except clause, and that escape killed the request loop. The error response,
+  its fields, and the wire format are UNCHANGED; `PROTOCOL` stays 1. The
+  offending line content is NEVER logged (a bad line can carry secrets).
+  `bench/stage3/aggregate.py` counts the event in the rejection census, so the
+  Stage-3 aggregation reports it. Tests: 2 new forum behavior tests (a raw bad
+  line, and three non-object shapes) + the negative case (a healthy
+  conversation logs none) + the aggregator census check; the suite grew to 325
+  tests + 33 subtests, verified with `pytest --collect-only`.
+
 - **F-316-1 — dead-queue deliveries after a node disconnects** (issue #74;
   `proto/hub.py` + `proto/transport.py`): the hub did not clean up
   subscriptions when a node connection closed — frames published after a

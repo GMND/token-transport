@@ -13,8 +13,8 @@ statistic classes of ROADMAP v3 Stage 3 (OC-4) WITH provenance:
                        for a pair is the live delivery latency; repeat
                        matches count as redeliveries (spool recovery)
   * rejections       — hub.publish_rejected by reason/sender, moderation
-                       complaint rejections, transport bad_line/bad_frame,
-                       node recv errors/timeouts
+                       complaint rejections, hub.bad_request_line (F-259-2),
+                       transport bad_line/bad_frame, node recv errors/timeouts
   * spool            — append counts, per-channel depth high-water, drain
                        counts/frames
   * node census      — hub.node_join / hub.node_leave / hub.census: joins
@@ -262,6 +262,10 @@ def aggregate(records):
         elif ev in ("moderation.complaint_rejected",
                     "moderation.complaint_accepted",
                     "moderation.ban_issued", "hub.ban_applied",
+                    # F-259-2: the hub-side malformed-request-line event
+                    # completes the rejection census (the client-side
+                    # transport.bad_line already counted here).
+                    "hub.bad_request_line",
                     "transport.bad_line", "transport.bad_frame",
                     "transport.reader_end", "node.recv_error",
                     "node.recv_timeout"):
