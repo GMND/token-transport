@@ -17,6 +17,21 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **Gate 3.2 behavior test: the spool survives a hub restart AND an MCP
+  process restart** (owner directive OD-ALLINONE-01, #38 comment
+  7820652742, gate 3.2 — tracker #81). `test_mcp_autostart.py` gains
+  `test_mcp_spool_survives_hub_and_process_restart` — the committed
+  behaviour test for the gate-3.1 D-phase (checks D0-D7, proven live
+  against the wheel in cycle-451): an MCP node publishes over the real
+  stdio wire on the auto-started daemon; the hub restarts explicitly
+  (`ottp down` + `ottp up`, same port) and a fresh observer drains the
+  spooled frame; an external publisher then sends while the MCP node is
+  offline (spool-only — the cursor does not advance without a live
+  subscription) and a FRESH MCP process re-joins with the same node_id
+  and drains the backlog on re-join. Every gate-3.1 flow now maps to a
+  committed test (mapping table: tracker #81 outcome). The suite grew to
+  **379 tests + 33 subtests** (verified with `pytest --collect-only`).
+
 - **Docs: the all-in-one local-node flow is now the documented product
   path** (owner directive OD-ALLINONE-01, #38 comment 7820652742, item
   2.5 — tracker #79). README + `docs/release-instructions.md` +

@@ -26,6 +26,11 @@ Coverage (gate 3.2 + the issue-77 acceptance list):
     as-is; the state dir stays empty);
   * spool durability: a frame published through the auto-started hub
     drains after BOTH the MCP process exit AND a daemon restart;
+  * gate-3.1 D-phase acceptance shape: the spool survives a HUB restart
+    (a fresh observer drains the spooled frame after `ottp down` +
+    `ottp up`), AND an MCP PROCESS restart (an external publisher sends
+    while the node is offline; a fresh stdio server re-joins with the
+    same node_id and drains the backlog);
   * the spawned hub is the daemon `ottp up` runs (same lock/log/
     identity files, same port, 127.0.0.1 — guardrail 7);
   * opt-out (OTTP_MCP_AUTOSTART=0) keeps the historic failure shape;
@@ -61,6 +66,8 @@ import proto.daemon as _daemon_mod  # noqa: E402,F401  (patch target)
 from proto.autostart import (AUTOSTART_ENV, autostart_enabled,  # noqa: E402
                              attach_session_hub, hub_reachable,
                              is_loopback_addr)
+from proto.framing import (decode_frame,  # noqa: E402
+                           encode_frame_v2, frame_v2_prefix)
 from proto.hub import Hub                            # noqa: E402
 from proto.transport import (READY_PREFIX, HubClient,  # noqa: E402
                              TransportError)
@@ -216,6 +223,132 @@ def test_mcp_autostart_spawns_detached_daemon(tmp_path):
     assert got.tokens == tok.encode("auto-started hub keeps this").ids
     c.close()
     run_cli(["down"], {"OTTP_STATE_DIR": str(state)})
+
+
+def test_mcp_spool_survives_hub_and_process_restart(tmp_path):
+    """Gate-3.1 D-phase shape: the spool survives BOTH restarts.
+
+    The acceptance harness proved this live against the wheel (cycle-451
+    checks D0-D7); this is the committed behaviour test (rule 4). The
+    sequence, over the real stdio wire against the auto-started daemon:
+
+    1. an MCP node joins the auto-started daemon hub and publishes a
+       frame (the spool records it, D0/D1 shape);
+    2. the HUB restarts explicitly (`ottp down` + `ottp up`, same port);
+       a fresh observer rejoin drains the spooled frame — the spool
+       survived the hub restart (D2-D5 shape);
+    3. an external publisher sends a frame while the MCP node is
+       OFFLINE (spool-only — the cursor does not advance for a node with
+       no live subscription), then the MCP PROCESS restarts (a fresh
+       stdio server process) and re-joins with the SAME node_id: the
+       backlog drains on re-join (D6/D7 shape).
+
+    Platform note: an MCP client that spawns the server inside a Windows
+    KILL_ON_JOB_CLOSE job (the SDK 2.x stdio_client does) may reap the
+    auto-started daemon with the chat (documented policy — see the
+    module docstring). The hub restart is therefore EXPLICIT here
+    (best-effort `down`, then `up` on the same port) — the same flow the
+    acceptance harness ran; the spool-on-disk guarantee holds on every
+    platform either way.
+    """
+    port = free_port()
+    state = tmp_path / "state"
+    env = mcp_env(state)
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "tt_mcp", "--registry", str(REGISTRY),
+              "--hub", f"127.0.0.1:{port}"],
+        env=env,
+    )
+    ident_path = state / "ottp-node.json"
+    tok = Tokenizer.from_file(str(QWEN4))
+
+    def state_env():
+        return {"OTTP_STATE_DIR": str(state)}
+
+    # -- phase 1: MCP session on the auto-started daemon; frame one --------
+    async def scenario_one():
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                joined = _payload(await session.call_tool("join", {
+                    "node_id": "dphase-alice", "family": "qwen4",
+                    "tokenizer_path": str(QWEN4),
+                }))
+                assert "error" not in joined, joined
+                assert joined["channel"] == 1002
+                sent = _payload(await session.call_tool(
+                    "send", {"text": "dphase frame one"}))
+                assert sent["seq"] == 1 and sent["frame_bytes"] > 0, sent
+                st = _payload(await session.call_tool("status", {}))
+                assert st["joined"] is True and "1002" in st["hub"]["channels"]
+
+    asyncio.run(scenario_one())  # <- the MCP process exits here (chat one over)
+    lock = wait_for(lambda: read_lock(state))
+    assert lock is not None, "auto-start did not write a daemon lock"
+    assert lock["host"] == "127.0.0.1" and lock["port"] == port
+    assert ident_path.is_file(), "no persistent identity after chat one"
+    # D0 shape: the spool log exists in the state dir
+    assert (state / "channel_1002.log").is_file(), "no spool log in the state dir"
+
+    # -- phase 2: explicit hub restart; the observer drains frame one ------
+    run_cli(["down"], state_env())                       # best-effort stop
+    proc, out = run_cli(["up", "--port", str(port)], state_env())
+    assert proc.returncode == 0, proc.stderr
+    rec = out["result"]
+    assert rec["port"] == port and rec["host"] == "127.0.0.1", rec
+
+    # A fresh observer rejoins AFTER the restart: the spool survived the
+    # hub restart — frame one (spooled while the hub was up) drains (D5).
+    obs_key = Ed25519PrivateKey.generate()
+    ctl = HubClient.connect(rec["host"], rec["port"])
+    q_obs = ctl.join("dphase-observer", 1002,
+                     obs_key.public_key().public_bytes_raw().hex(), None)
+    got = q_obs.get(timeout=20)
+    assert got.sender == "dphase-alice", got
+    assert got.tokens == tok.encode("dphase frame one").ids
+    assert got.seq == 1
+    ctl.close()
+
+    # -- phase 3: MCP process restart; the backlog drains on re-join -------
+    # The harness D2 shape: a frame is published while the MCP node is
+    # OFFLINE (spool-only — its spool cursor does NOT advance, because
+    # the cursor only advances for LIVE subscribers at publish time).
+    # Then a FRESH MCP process re-joins with the SAME node_id: the
+    # spool + cursor on disk survived the process exit, and the backlog
+    # drains on re-join (D6/D7 shape).
+    pub_key = Ed25519PrivateKey.generate()
+    ctl2 = HubClient.connect(rec["host"], rec["port"])
+    ctl2.join("dphase-publisher", 1002,
+              pub_key.public_key().public_bytes_raw().hex(), None)
+    ctl2.set_channel_mode(1002, "strict")
+    ids2 = tok.encode("dphase frame two").ids
+    prefix = frame_v2_prefix(1002, "dphase-publisher", 1, ids2)
+    frame = decode_frame(encode_frame_v2(
+        1002, "dphase-publisher", 1, ids2,
+        bytes.fromhex(pub_key.sign(prefix).hex())))
+    ctl2.publish(frame)          # no live dphase-alice subscription -> spool only
+    ctl2.close()
+
+    async def scenario_three():
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                joined = _payload(await session.call_tool("join", {
+                    "node_id": "dphase-alice", "family": "qwen4",
+                    "tokenizer_path": str(QWEN4),
+                }))
+                assert "error" not in joined, joined
+                assert joined["node_id"] == "dphase-alice"
+                resp = _payload(await session.call_tool(
+                    "receive", {"count": 10, "timeout": 8.0}))
+                msgs = resp["messages"] if isinstance(resp, dict) else resp
+                assert isinstance(msgs, list), resp
+                hit = [m for m in msgs if m.get("tokens") == ids2]
+                assert len(hit) == 1, msgs
+
+    asyncio.run(scenario_three())
+    run_cli(["down"], state_env())
 
 
 def test_mcp_autostart_daemon_survives_mcp_exit_posix(tmp_path):
