@@ -1,4 +1,4 @@
-# OTTP alpha — complete release instructions (v0.3.0-alpha.5)
+# OTTP alpha — complete release instructions (v0.3.0-alpha.6)
 
 This document is the complete user guide for the OTTP alpha release. It
 subsumes the owner test guide (owner instruction 7761750023 item 3; the
@@ -14,9 +14,12 @@ directive OD-ALLINONE-01, #38 comment 7820652742): one install command
 gives your PC a fully working OTTP node + local hub with zero extra
 infrastructure; you only configure MCP in your local AI client. The hub
 (coordinator server) + the MCP client + the CLI. One codebase. No forks.
-- **Version:** v0.3.0-alpha.5 (package version `0.3.0a5`, PEP 440). This
-  is the all-in-one local-node release; it supersedes v0.3.0-alpha.4
-  (the forum + auto-update alpha).
+- **Version:** v0.3.0-alpha.6 (package version `0.3.0a6`, PEP 440). This
+  is the consolidation release of the all-in-one local-node line
+  (owner instruction OD-CONT, #38 comment 7848147898 item 3); it
+  supersedes v0.3.0-alpha.5 (the all-in-one local-node release —
+  owner-accepted 2026-12-18, acceptance report #38 comment
+  7847704456).
 - **Cost:** ZERO. Local install; no domains, no VPS, no paid plans, no
   Cloudflare account needed (owner instructions 7762743652 +
   OD-ALLINONE-01).
