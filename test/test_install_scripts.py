@@ -12,6 +12,11 @@ Tests here (rule 4):
   the ps1, `sh -n` for the sh/bat-on-POSIX);
 - the SH pin-matching + sha256-verify logic exercised in isolation
   (match, miss -> refusal, mismatch -> refusal);
+- the EXIT-CODE CONTRACT of both scripts on a pin failure (issue #13:
+  `install.ps1` reported 1 instead of the documented 2 for a mismatch /
+  missing pin line, because `Write-Error` is terminating under
+  `$ErrorActionPreference = "Stop"`); failure text must land on stderr
+  in both shells;
 - the FULL sh flow (real venv + real wheel build + `ottp up` + snippet)
   on the Windows CI job (git-bash sh + Windows venv layout) and on the
   ubuntu/macOS jobs;
@@ -109,14 +114,20 @@ def _sh() -> str:
     return "sh"
 
 
-def _run(cmd, cwd=None, env=None, timeout=600):
-    """Run a command; return (returncode, stdout+stderr merged)."""
+def _run(cmd, cwd=None, env=None, timeout=600, streams=False):
+    """Run a command; return (returncode, stdout+stderr merged).
+
+    ``streams=True`` returns ``(returncode, stdout, stderr)`` instead — for
+    tests that assert WHICH stream a diagnostic lands on.
+    """
     e = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     if env:
         e.update(env)
     proc = subprocess.run(
         cmd, cwd=str(cwd) if cwd else None, env=e, timeout=timeout,
         capture_output=True, text=True, errors="replace")
+    if streams:
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
@@ -309,6 +320,152 @@ def test_sh_refuses_missing_pin_line():
         _rm_tree(tmp)
 
 
+# -- the exit-code contract on a pin failure (issue #13) -------------------------
+
+# Every documented code is asserted somewhere below: 0 = the full flows,
+# 1 = usage/precondition (the bat launcher's PowerShell guard), 2 = verify
+# failure (both scripts, both pin-failure shapes), 3 = hub start failed
+# (reached only by a real `ottp up` failure; the scripts map it explicitly).
+_PS1_PIN_FAILURES = (
+    pytest.param("mismatch", id="sha256-mismatch"),
+    pytest.param("nopin", id="missing-pin-line"),
+)
+
+
+def _pin_failure_case(kind: str, tmp: Path) -> tuple[Path, Path]:
+    """Stage a wheel + pin asset that MUST be refused; return (wheel, pin)."""
+    wheel = _build_wheel(tmp)
+    if kind == "mismatch":
+        _make_pin(wheel, tmp)          # pin the TRUE digest, then corrupt bytes
+        data = bytearray(wheel.read_bytes())
+        data[-1] ^= 0xFF
+        wheel.write_bytes(bytes(data))
+    else:
+        (tmp / "ottp-update.sha256").write_text(
+            "f" * 64 + "  some-other-artifact.whl\n", encoding="utf-8")
+    return wheel, tmp / "ottp-update.sha256"
+
+
+def _ps(path, args=(), env=None, timeout=300):
+    """Run an install.ps1 under Windows PowerShell; (rc, stdout, stderr).
+
+    The script is invoked BY NAME from its own directory (cwd = the stage):
+    ``powershell -File <name>`` is the shape install.bat uses, and it keeps
+    the script's folder-relative wheel scan (step 1) meaningful. The absolute
+    ``-File`` spelling is deliberately not used here: this sandbox rewrites
+    the first character of some captured paths, so a mangled ``-Wheel``
+    argument would send the script down its "no wheel beside the script"
+    branch (exit 1) instead of the pin path under test.
+    """
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if not ps:
+        pytest.skip("no PowerShell on this host")
+    return _run([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 Path(path).name, *args], cwd=Path(path).parent, env=env,
+                timeout=timeout, streams=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="install.ps1 exit codes: Windows job")
+@pytest.mark.parametrize("kind", _PS1_PIN_FAILURES)
+def test_ps1_pin_failure_exit_code_is_2(kind):
+    """install.ps1 exits 2 (verify/install failure) on BOTH pin failures (issue #13).
+
+    `$ErrorActionPreference = "Stop"` makes `Write-Error` a TERMINATING
+    exception, so the `exit 2` after an error-write was unreachable and the
+    script exited 1 — the documented contract (`0 ok / 1 usage / 2 verify /
+    3 hub start`, cited by the release-page instructions) did not hold.
+    This asserts the ACTUAL code, not just the refusal text.
+    """
+    tmp = _stage(f"ps1_{kind}")
+    try:
+        wheel, pin = _pin_failure_case(kind, tmp)
+        shutil.copy(PS1, tmp / "install.ps1")
+        rc, out, err = _ps(tmp / "install.ps1", ["-Wheel", wheel.name],
+                           env={"OTTP_STATE_DIR": str(tmp / "state")})
+        joined = out + err
+        assert rc == 2, f"documented code 2 not emitted (got {rc}):\n{joined[-2000:]}"
+        needle = "SHA-256 MISMATCH" if kind == "mismatch" else "no pin line"
+        assert needle in joined, joined[-2000:]
+        assert not (tmp / ".ottp-venv").exists(), "must refuse before the venv"
+    finally:
+        _rm_tree(tmp)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="install.ps1 exit codes: Windows job")
+def test_ps1_pin_failure_message_goes_to_stderr():
+    """The refusal text lands on STDERR, never on stdout (Windows job).
+
+    `install.sh` writes every failure to stderr; the ps1 twin must match so a
+    caller that captures stdout alone cannot mistake a refusal for output.
+    (Under the old `Write-Error` path the text also reached stderr, but as a
+    PowerShell error RECORD with the script path/category noise — `Write-Die`
+    emits the plain message.)
+    """
+    tmp = _stage("ps1_stderr")
+    try:
+        wheel, _pin = _pin_failure_case("mismatch", tmp)
+        shutil.copy(PS1, tmp / "install.ps1")
+        rc, out, err = _ps(tmp / "install.ps1", ["-Wheel", wheel.name],
+                           env={"OTTP_STATE_DIR": str(tmp / "state")})
+        assert rc == 2, out + err
+        assert "SHA-256 MISMATCH" in err, err[-2000:]
+        assert "NOT installing" in err, err[-2000:]
+        assert "SHA-256 MISMATCH" not in out, out[-2000:]
+    finally:
+        _rm_tree(tmp)
+
+
+@pytest.mark.parametrize("kind", _PS1_PIN_FAILURES)
+def test_sh_pin_failure_exit_code_is_2(kind):
+    """install.sh exits 2 on BOTH pin failures — the reference behavior (all OSes).
+
+    The POSIX twin was never broken (`set -u` does not promote an echo to a
+    terminating exception); this pins it so the two scripts cannot drift.
+    """
+    tmp = _stage(f"sh13_{kind}")
+    try:
+        wheel, _pin = _pin_failure_case(kind, tmp)
+        shutil.copy(SH, tmp / "install.sh")
+        rc, out, err = _run([_sh(), str(tmp / "install.sh"), "--wheel", str(wheel)],
+                            cwd=tmp, env={"OTTP_STATE_DIR": str(tmp / "state")},
+                            streams=True)
+        joined = out + err
+        assert rc == 2, f"documented code 2 not emitted (got {rc}):\n{joined[-2000:]}"
+        needle = "SHA-256 MISMATCH" if kind == "mismatch" else "no pin line"
+        assert needle in err, err[-2000:]
+        assert not (tmp / ".ottp-venv").exists(), "must refuse before the venv"
+    finally:
+        _rm_tree(tmp)
+
+
+def test_both_scripts_declare_the_same_exit_contract():
+    """Both scripts document and enforce ONE exit-code contract (all OSes).
+
+    The release page cites the codes for both shells, so the twins must not
+    drift: same header contract, same `exit 2` on both pin-failure paths in
+    the ps1. (The ps1's own codes are asserted live by the tests above on the
+    Windows job; this is the cross-platform drift guard.)
+    """
+    sh_text = SH.read_text(encoding="utf-8")
+    ps_text = PS1.read_text(encoding="utf-8")
+    contract = (
+        "Exit codes: 0 ok · 1 usage/precondition · "
+        "2 verify/install failure ·"
+    )
+    assert contract in sh_text, "install.sh must document the exit-code contract"
+    assert contract in ps_text, "install.ps1 must document the exit-code contract"
+    for script in (sh_text, ps_text):
+        assert script.rstrip().endswith("exit 0"), "the success path must exit 0"
+    # the ps1 writes its failures through the helper (never Write-Error +
+    # exit): count the CODED calls (the code argument last) so prose and
+    # comments that merely mention Write-Error stay allowed
+    coded = re.findall(r"^\s*Write-Error\s+.*\s(\d)\s*$", ps_text, re.M)
+    assert not coded, f"install.ps1 must use Write-Die (issue #13): {coded}"
+    codes = re.findall(r"^\s*Write-Die\s+.*\s([123])\s*$", ps_text, re.M)
+    assert len(codes) >= 9, f"every ps1 failure path exits explicitly: {codes}"
+    assert sorted(set(codes)) == ["1", "2", "3"], f"all three codes: {codes}"
+
+
 # -- full flows (real venv + real wheel build + real hub) ----------------------
 
 def _venv_python(tmp: Path):
@@ -436,7 +593,7 @@ def test_ps1_full_flow():
         ps = shutil.which("powershell") or shutil.which("pwsh")
         assert ps, "no PowerShell on the Windows job"
         rc, out = _run([ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
-                        "-File", str(tmp / "install.ps1")],
+                        "-File", "install.ps1"],
                        cwd=tmp, env={"OTTP_STATE_DIR": str(state)},
                        timeout=1800)
         assert rc == 0, out[-3000:]
@@ -454,7 +611,7 @@ def test_ps1_full_flow():
         assert _wait_port("127.0.0.1", int(port_s), timeout=20)
         # idempotent re-run: the running daemon is KEPT
         rc2, out2 = _run([ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
-                          "-File", str(tmp / "install.ps1")],
+                          "-File", "install.ps1"],
                          cwd=tmp, env={"OTTP_STATE_DIR": str(state)},
                          timeout=1800)
         assert rc2 == 0, out2[-2000:]

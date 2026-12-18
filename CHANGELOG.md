@@ -188,6 +188,25 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Fixed
 
+- **`install.ps1`: the documented exit-code contract holds again
+  (issue #13; owner directive OD-ALLINONE-01, #38 comment 7820652742,
+  gate 3.2 — tracker #82).** Under `$ErrorActionPreference = "Stop"`
+  `Write-Error` is a TERMINATING exception, so every
+  `Write-Error` + `exit N` pair in the script never reached its `exit`:
+  a SHA-256 pin mismatch or a missing pin line reported **1** instead of
+  the documented **2** ("verify/install failure") and a failed `ottp up`
+  reported **1** instead of **3**. The refusal behavior was always correct
+  (an unverified wheel was never installed) — only the classification was
+  broken, and the release-page instructions cite these codes. All eleven
+  failure paths now write through a single `Write-Die <message> <code>`
+  helper (`[Console]::Error.WriteLine` + `exit N`), so the message still
+  lands on stderr while the code is emitted explicitly; a new
+  `Invoke-Captured` helper keeps `ottp status`'s diagnostics from being
+  promoted to a terminating exception. Behavior tests: four new
+  `test/test_install_scripts.py` cases assert the ACTUAL exit code on a
+  pin mismatch AND a missing pin line on BOTH shells (plus the
+  refusal-before-venv property and the parity of the two scripts).
+
 - **F-259-2 - the hub did not record a malformed request line**
   (`proto/transport.py`; owner instruction 7794992884 item 1, which lifted
   the Cycle-259 deferral for this item only): the hub answered a malformed

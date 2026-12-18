@@ -20,7 +20,11 @@ Flags:
   -NoUp           skip `ottp up` (install + snippet only)
 
 Exit codes: 0 ok · 1 usage/precondition · 2 verify/install failure ·
-3 hub start failed.
+3 hub start failed. The codes are written EXPLICITLY on every failure
+path (`Write-Die` + `exit N`): under `$ErrorActionPreference = "Stop"`
+`Write-Error` is a TERMINATING exception, so an error-write followed by
+`exit N` never reaches the `exit` (the script then exits 1) — the
+contract above must be emitted through `Write-Die`.
 
 Guardrail 7: the hub binds 127.0.0.1 by default; the printed snippet
 points at 127.0.0.1:<port>; NO boot autostart is installed (boot-time
@@ -36,8 +40,29 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# -- exit-code contract helpers -------------------------------------------------
+# `Write-Error` under $ErrorActionPreference = "Stop" THROWS: anything after
+# it in the same statement block never runs, so `Write-Error` + `exit N` pairs
+# exit 1 instead of N (public issue #13 — a pin mismatch reported 1, not 2).
+# Every failure path therefore writes through Write-Die and exits explicitly.
+# Child diagnostics (`ottp up`, `ottp status`) keep passing through: PowerShell
+# turns their stderr into error records, which this preference promotes to
+# exceptions — captured and re-emitted here instead of aborting the script.
 function Write-Step([string]$Message) {
     Write-Host "==> $Message"
+}
+
+function Write-Die([string]$Message, [int]$Code) {
+    [Console]::Error.WriteLine($Message)
+    exit $Code
+}
+
+# Run a child process; return its captured stdout. A non-zero child exit code is
+# NOT a PowerShell error record (it is the caller's job to read $LASTEXITCODE).
+function Invoke-Captured([string]$Exe, [string[]]$Arguments) {
+    $out = & $Exe @Arguments 2>&1
+    if ($null -eq $out) { return "" }
+    return ($out -join "`n")
 }
 
 # -- 0) locate a Python 3.10+ ------------------------------------------------
@@ -55,8 +80,7 @@ if (-not $py) {
     }
 }
 if (-not $py) {
-    Write-Error "ottp: no Python 3.10+ found on PATH. Install Python 3.10+ (https://www.python.org/downloads/) and re-run install.ps1."
-    exit 1
+    Write-Die "ottp: no Python 3.10+ found on PATH. Install Python 3.10+ (https://www.python.org/downloads/) and re-run install.ps1." 1
 }
 Write-Step "python: $py"
 
@@ -65,16 +89,14 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $wheelPath = ""
 if ($Wheel) {
     if (-not (Test-Path -LiteralPath $Wheel)) {
-        Write-Error "ottp: wheel not found: $Wheel"
-        exit 1
+        Write-Die "ottp: wheel not found: $Wheel" 1
     }
     $wheelPath = (Resolve-Path -LiteralPath $Wheel).Path
 } else {
     $found = Get-ChildItem -LiteralPath $here -Filter "ottp-*-py3-none-any.whl" -File -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending
     if (-not $found) {
-        Write-Error "ottp: no ottp-*-py3-none-any.whl next to install.ps1. Run this script from the release-page folder (the one holding the wheel), or pass -Wheel <path>."
-        exit 1
+        Write-Die "ottp: no ottp-*-py3-none-any.whl next to install.ps1. Run this script from the release-page folder (the one holding the wheel), or pass -Wheel <path>." 1
     }
     $wheelPath = $found[0].FullName
 }
@@ -96,8 +118,7 @@ if ($pinPath) {
         if (($parts[1] -replace "^\*", "") -eq $leaf) { $expected = $parts[0]; break }
     }
     if (-not $expected) {
-        Write-Error "ottp: no pin line for '$leaf' in $pinPath - refusing to install an unverified artifact."
-        exit 2
+        Write-Die "ottp: no pin line for '$leaf' in $pinPath - refusing to install an unverified artifact." 2
     }
     # SHA-256 of the wheel: Get-FileHash when the platform offers it
     # (PowerShell 4+), else the .NET SHA256 class (PS 2.0+ — the CI
@@ -119,8 +140,7 @@ if ($pinPath) {
         }
     }
     if ($actual -ne $expected.ToLowerInvariant()) {
-        Write-Error "ottp: SHA-256 MISMATCH for $leaf`n  expected: $expected`n  actual:   $actual`nCorrupt or tampered wheel - NOT installing. Re-download the release assets."
-        exit 2
+        Write-Die "ottp: SHA-256 MISMATCH for $leaf`n  expected: $expected`n  actual:   $actual`nCorrupt or tampered wheel - NOT installing. Re-download the release assets." 2
     }
     Write-Step "sha256 verified: $actual"
 } else {
@@ -134,8 +154,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $venv "Scripts\python.exe"))) {
     Write-Step "creating venv: $venv"
     & $py -m venv $venv
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "ottp: venv creation failed (exit $LASTEXITCODE)"
-        exit 2
+        Write-Die "ottp: venv creation failed (exit $LASTEXITCODE)" 2
     }
 } else {
     Write-Step "venv exists: $venv"
@@ -146,15 +165,13 @@ $vp = Join-Path $venv "Scripts\python.exe"  # Windows venv layout
 Write-Step "installing the wheel (pip)"
 & $vp -m pip install --disable-pip-version-check --no-input $wheelPath
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "ottp: wheel install failed (exit $LASTEXITCODE)"
-    exit 2
+    Write-Die "ottp: wheel install failed (exit $LASTEXITCODE)" 2
 }
 if ($Mcp) {
     Write-Step "installing the MCP extra (network)"
     & $vp -m pip install --disable-pip-version-check --no-input "ottp[mcp]"
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "ottp: 'ottp[mcp]' install failed (exit $LASTEXITCODE) - the MCP extra is PyPI-only until the PyPI hold lifts (OI-5/#36). Without it the transport still works; only the MCP client layer is missing."
-        exit 2
+        Write-Die "ottp: 'ottp[mcp]' install failed (exit $LASTEXITCODE) - the MCP extra is PyPI-only until the PyPI hold lifts (OI-5/#36). Without it the transport still works; only the MCP client layer is missing." 2
     }
 }
 
@@ -168,16 +185,18 @@ if (-not $NoUp) {
         # re-run: keep it, the snippet below reports its real port.
         Write-Step "a hub daemon is already running - keeping it"
     } elseif ($LASTEXITCODE -ne 0) {
-        Write-Error "ottp: 'ottp up' failed (exit $LASTEXITCODE). Check the daemon log in the state dir, then re-run install.ps1."
-        exit 3
+        Write-Die "ottp: 'ottp up' failed (exit $LASTEXITCODE). Check the daemon log in the state dir, then re-run install.ps1." 3
     }
 }
 
 # -- 5) report the hub address + print the MCP config snippet ----------------
 $port = 8765
 try {
-    $st = & $vp -m proto.cli status | ConvertFrom-Json
-    if ($st.result.running -and $st.result.port) { $port = [int]$st.result.port }
+    $stJson = Invoke-Captured $vp @("-m", "proto.cli", "status")
+    if ($stJson) {
+        $st = $stJson | ConvertFrom-Json
+        if ($st.result.running -and $st.result.port) { $port = [int]$st.result.port }
+    }
 } catch { }
 
 $mcpCmd = Join-Path $venv "Scripts\ottp-mcp.exe"
