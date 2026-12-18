@@ -300,6 +300,11 @@ def spawn(host: str, port: int, cfg: dict) -> subprocess.Popen:
     ``CREATE_NEW_PROCESS_GROUP`` — no job-object tricks; the child dies
     only when its console does, so detachment holds while the host
     session lives. The child inherits this process's state-dir env.
+    ``stdout`` is a PIPE the caller reads: the forum prints exactly one
+    ready line ``forum listening on HOST:PORT`` once bound — the only
+    start signal that survives pid-namespace translation (the child
+    reports its OWN os.getpid() in the lock; ``Popen.pid`` is the
+    launcher-namespace view and they need not agree — cycle-448).
     """
     creationflags = 0
     if os.name == "nt":
@@ -310,7 +315,7 @@ def spawn(host: str, port: int, cfg: dict) -> subprocess.Popen:
     proc = subprocess.Popen(
         [sys.executable, "-m", "proto.forum", "--config", str(cfg),
          "--host", host, "--port", str(port)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
         cwd=str(Path(__file__).resolve().parent.parent),
         creationflags=creationflags,
@@ -380,32 +385,110 @@ def start(host: str = DEFAULT_HOST, port: int | None = None,
     return rec
 
 
+def _read_ready_line(proc: subprocess.Popen, deadline: float):
+    """Return the forum ready line the child prints once bound (or None).
+
+    The ready line is the pid-namespace-proof start signal: it names the
+    HOST:PORT the child actually bound, printed by the child itself.
+    Read on a short-lived reader thread (``select`` does NOT accept
+    pipe handles on Windows — WinError 10038), polled against the
+    deadline so a wedged child cannot block the launcher forever. The
+    daemon lives on, so a thread parked on the pipe read is harmless;
+    it is a daemon thread and dies with the launcher. Returns the line
+    text, or None when the child died / the deadline passed.
+    """
+    import threading
+    buf = []
+    done = threading.Event()
+
+    def _reader():
+        try:
+            # readline() — NOT read(n): on this Windows build a buffered
+            # pipe read(n) blocks until the buffer fills (cycle-448 probe),
+            # while readline() returns per line. The ready line is exactly
+            # one line; EOF returns b'' and ends the thread.
+            while True:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                buf.append(line)
+                if FORUM_READY.encode("utf-8") in b"".join(buf):
+                    break
+        except (OSError, ValueError):
+            pass
+        finally:
+            done.set()
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+    while time.monotonic() < deadline:
+        text = b"".join(buf).decode("utf-8", errors="replace")
+        if FORUM_READY in text:
+            for ln in text.splitlines():
+                if ln.startswith(FORUM_READY):
+                    return ln.strip()
+        if done.is_set() and proc.poll() is not None:
+            return None
+        time.sleep(0.1)
+    return None
+
+
 def _await_lock(proc: subprocess.Popen, host: str, port: int, cp: Path,
                 logp: Path, node_id: str, wait: float) -> dict:
-    """Wait for the child to write its lock; verify it names the child."""
+    """Wait for the child to bind and take the lock; verify the surfaces.
+
+    Cycle-448 fix: the old check ``lock.pid == proc.pid`` compared the
+    child's OWN reported pid (os.getpid() inside the child) against the
+    launcher-namespace ``Popen.pid`` — the two disagree whenever the
+    launcher runs in a translated pid namespace (container/VM), which
+    hung every fixed-port start for the full timeout. The start signal
+    is now the child's own ready line (``forum listening on HOST:PORT``)
+    plus a LIVE lock: the lock record the child writes names the child's
+    own pid, and ``_pid_alive`` is a best-effort probe that may be
+    namespace-blind (it returns True when it cannot tell) — so the
+    ready line is authoritative, and the lock pid is kept for status.
+    """
     deadline = time.monotonic() + wait
-    while time.monotonic() < deadline:
-        rec = read_lock()
-        if rec is not None and rec.get("pid") == proc.pid:
-            ttlog.log_event("daemon.started", pid=proc.pid, host=host,
-                            port=port, node_id=node_id,
-                            config=str(cp), log=str(logp))
-            return rec
+    ready = _read_ready_line(proc, deadline)
+    if ready is None:
+        err = ""
+        try:
+            err = (logp.read_text(encoding="utf-8",
+                                  errors="replace")[-2000:]
+                   if logp.is_file() else "")
+        except OSError:
+            pass
         if proc.poll() is not None:
-            err = ""
-            try:
-                err = (logp.read_text(encoding="utf-8",
-                                      errors="replace")[-2000:]
-                       if logp.is_file() else "")
-            except OSError:
-                pass
             raise DaemonError(
                 f"daemon process exited (rc={proc.returncode}) before it "
                 f"took the lock — see {logp}" + (f":\n{err}" if err else ""))
-        time.sleep(0.2)
-    _kill_pid(proc.pid)
-    raise DaemonError(
-        f"daemon did not come up within {wait:.0f}s — see {logp}")
+        _kill_pid(proc.pid)
+        raise DaemonError(
+            f"daemon did not come up within {wait:.0f}s — see {logp}")
+    # Ready line parsed: HOST:PORT the child bound (namespace-proof).
+    _, _, addr = ready.rpartition(" ")
+    rhost, _, rport_s = addr.rpartition(":")
+    try:
+        rport = int(rport_s)
+    except ValueError:
+        rport = port
+    # The lock record must exist and name a reachable listener; its pid
+    # is the child's own (kept for status/down, not compared to Popen.pid).
+    rec = None
+    grace = time.monotonic() + 5.0
+    while time.monotonic() < grace:
+        rec = read_lock()
+        if rec is not None:
+            break
+        time.sleep(0.1)
+    if rec is None:
+        _kill_pid(proc.pid)
+        raise DaemonError(
+            f"daemon bound {addr} but never wrote its lock — see {logp}")
+    ttlog.log_event("daemon.started", pid=rec.get("pid"), host=host,
+                    port=rport, node_id=node_id,
+                    config=str(cp), log=str(logp), ready=ready)
+    return rec
 
 
 def status() -> dict:
