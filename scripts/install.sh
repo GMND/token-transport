@@ -15,6 +15,11 @@
 #                   without it the transport itself works)
 #   --state-dir DIR pin the daemon state dir (tests / unusual layouts)
 #   --no-up         skip `ottp up` (install + snippet only)
+#   --allow-missing-pin
+#                   EXPLICIT opt-in: install even when the pin asset
+#                   ottp-update.sha256 is missing (default: REFUSE — F1,
+#                   acceptance report #38/7847704456; mirrors the updater's
+#                   auto_update_allow_missing_pins override)
 #
 # Exit codes: 0 ok · 1 usage/precondition · 2 verify/install failure ·
 # 3 hub start failed.
@@ -30,13 +35,15 @@ WHEEL=""
 MCP=0
 STATE_DIR=""
 NO_UP=0
+ALLOW_MISSING_PIN=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --wheel) WHEEL="${2:-}"; shift 2 ;;
         --mcp) MCP=1; shift ;;
         --state-dir) STATE_DIR="${2:-}"; shift 2 ;;
         --no-up) NO_UP=1; shift ;;
-        *) echo "ottp: unknown flag: $1 (try: --wheel PATH | --mcp | --state-dir DIR | --no-up)" >&2; exit 1 ;;
+        --allow-missing-pin) ALLOW_MISSING_PIN=1; shift ;;
+        *) echo "ottp: unknown flag: $1 (try: --wheel PATH | --mcp | --state-dir DIR | --no-up | --allow-missing-pin)" >&2; exit 1 ;;
     esac
 done
 
@@ -102,8 +109,12 @@ if [ -n "$PIN_PATH" ]; then
         exit 2
     fi
     [ -n "$ACTUAL" ] && step "sha256 verified: $ACTUAL"
+elif [ "$ALLOW_MISSING_PIN" -eq 1 ]; then
+    echo "ottp: WARNING: no ottp-update.sha256 pin asset found - installing WITHOUT the integrity check (--allow-missing-pin is set; this is an explicit opt-in)." >&2
 else
-    echo "ottp: WARNING: no ottp-update.sha256 pin asset found - installing WITHOUT the integrity check. Release installs must keep the pin asset beside the wheel." >&2
+    echo "ottp: no ottp-update.sha256 pin asset found next to the wheel - refusing to install an unverified artifact." >&2
+    echo "Re-download ALL release assets from the release page into this folder. Pass --allow-missing-pin to install without the integrity check (not recommended)." >&2
+    exit 2
 fi
 
 # -- 2) virtual environment (the directive: venv -> wheel -> up -> snippet) --

@@ -185,6 +185,84 @@ class TestSpoolRestart(unittest.TestCase):
         self.assertEqual(spool.pending_for(1001, "alice"), [])
         self.assertEqual(spool.cursor(1001, "alice"), 1)
 
+    def test_rejoin_with_fresh_key_same_node_id_drains_cursor(self):
+        """O-1 verification (acceptance report #38/7847704456).
+
+        The spool cursor is keyed by node_id ONLY — not by the signing key
+        (``channel_<ch>.cursors.json``). A node that rejoins with the same
+        node_id but a FRESH ephemeral identity key (the CLI shape:
+        ``Node.join`` generates a new in-memory keypair per process) still
+        drains the backlog spooled while it was offline: the cursor survives
+        the key change. This is the behavior-test form of observation O-1.
+
+        The acceptance report's black-box sighting (inbox_depth 0) is a
+        join-timing artifact, NOT a cursor defect: the hub drains a node's
+        backlog INTO its inbox AT JOIN TIME (``Hub.join``), and a live
+        subscriber's cursor advances past each entry at publish time — so a
+        node that received frames live while subscribed has already consumed
+        them, and a rejoin correctly finds nothing new. The guarantee pinned
+        here is the offline shape: frames spooled while the node is absent
+        are delivered on the fresh-key rejoin.
+        """
+        hub1 = Hub(spool_dir=self.spool_dir)
+        alice = make_node(hub1, self.registry, "alice", self.td)
+        alice_key = alice.public_key_hex
+        bob = make_node(hub1, self.registry, "bob", self.td)
+        bob_key = bob.public_key_hex
+        alice.send("b1")
+        alice.send("b2")
+        # bob joins NOW: the drain happens at join, filling his inbox.
+        first_drain = bob.drain()
+        self.assertEqual([bob.decode(f) for f in first_drain], ["b1", "b2"])
+        del alice, bob, hub1               # offline window starts here
+        hub2 = Hub(spool_dir=self.spool_dir)
+        alice2 = make_node(hub2, self.registry, "alice", self.td)
+        self.assertNotEqual(alice2.public_key_hex, alice_key)
+        alice2.send("b3")                  # spooled while bob is offline
+        # bob rejoins with the SAME node_id and a FRESH ephemeral key
+        # (make_node generates a new keypair per call).
+        bob2 = make_node(hub2, self.registry, "bob", self.td)
+        self.assertNotEqual(bob2.public_key_hex, bob_key,
+                            "the test must exercise the fresh-key shape")
+        frames = bob2.drain()
+        self.assertEqual([bob2.decode(f) for f in frames], ["b3"],
+                         "the node_id cursor must survive a key change")
+        # The already-consumed frames are NOT redelivered (no duplicates).
+        self.assertEqual(bob2.drain(), [])
+
+    def test_strict_channel_fresh_key_resend_keeps_fifo_order(self):
+        """O-2 verification (acceptance report #38/7847704456).
+
+        On a strict channel a node re-registered with a fresh key resets
+        its seq state (spec §9.2: a new key is a new session) — the resend
+        is ACCEPTED, and the spool log keeps strict publish order. A
+        receiving node drains the log FIFO, so delivery order = publish
+        order across mixed sessions; the per-node cursor (not the seq
+        number) is the drain key. This is the behavior-test form of
+        observation O-2.
+        """
+        hub = Hub(spool_dir=self.spool_dir)
+        hub.set_channel_mode(1001, "strict")
+        alice = make_node(hub, self.registry, "alice", self.td)
+        alice_key = alice.public_key_hex
+        alice.send("pre-restart")                      # seq 1, signed
+        bob = make_node(hub, self.registry, "bob", self.td)
+        bob.drain()                                    # bob consumed it live
+        del alice                                      # alice's session ends
+        # alice rejoins with a FRESH ephemeral key: seq restarts at 1 and
+        # the strict gate accepts it (the key reset of spec §9.2).
+        alice2 = make_node(hub, self.registry, "alice", self.td)
+        self.assertNotEqual(alice2.public_key_hex, alice_key)
+        alice2.send("post-restart")                    # seq 1 again, signed
+        # A third receiver joins and drains: FIFO publish order, both
+        # frames bit-exact, across the key change.
+        carol = make_node(hub, self.registry, "carol", self.td)
+        frames = carol.drain()
+        self.assertEqual([(f.sender, f.seq) for f in frames],
+                         [("alice", 1), ("alice", 1)])
+        self.assertEqual([carol.decode(f) for f in frames],
+                         ["pre-restart", "post-restart"])
+
     def test_spool_disabled_by_default(self):
         hub = Hub()
         self.assertIsNone(hub.spool)

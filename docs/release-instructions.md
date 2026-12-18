@@ -70,7 +70,9 @@ Assets section), then:
 
 The script does the whole flow for you: creates a virtual environment ->
 verifies the wheel's SHA-256 against `ottp-update.sha256` BEFORE
-installing (a mismatch or a missing pin line REFUSES the install) ->
+installing (a mismatch, a missing pin line, or a MISSING PIN FILE all
+REFUSE the install — exit code 2; alpha.6 hardened this shape: F1,
+acceptance report #38/7847704456) ->
 installs the verified wheel -> starts the local hub daemon (`ottp up`,
 127.0.0.1:8765 default, auto-increment on port conflict; an
 already-running daemon is kept — re-running is safe) -> prints the MCP
@@ -84,7 +86,10 @@ Script flags: `--wheel PATH` / `-Wheel PATH` install a specific wheel;
 `--mcp` / `-Mcp` also install the MCP extra (needs network — the `mcp`
 extra is PyPI-only until the PyPI hold lifts, OI-5/#36; without it the
 transport itself works); `--state-dir DIR` / `-StateDir DIR` pin the
-daemon state dir; `--no-up` / `-NoUp` skip the hub start.
+daemon state dir; `--no-up` / `-NoUp` skip the hub start;
+`--allow-missing-pin` / `-AllowMissingPin` install even when the pin
+asset is missing (EXPLICIT opt-in for pin-less dev layouts; the default
+refuses — the integrity invariant stays the default).
 
 Verify the install:
 
@@ -231,6 +236,24 @@ Set `spool_dir` to a directory path. The spool persists per-channel logs
 and per-node cursors. Offline nodes receive their frames on reconnect; a
 forum restart drains the spool without loss or duplicates.
 
+**Delivery-cursor semantics (verified against source for alpha.6;
+observations O-1/O-2, acceptance report #38/7847704456).** The cursor is
+keyed by `node_id` ONLY — the signing key never enters it. Two
+consequences, both behavior-tested (`test/test_spool.py`):
+
+1. A node that rejoins with the same `node_id` under a FRESH ephemeral
+   signing key (the CLI shape — a new in-memory keypair per process)
+   still drains everything spooled while it was offline, FIFO, bit-exact.
+   A black-box sighting of an empty backlog after such a rejoin is a
+   join-timing artifact: the hub drains the backlog INTO the inbox AT
+   JOIN TIME, and a live subscriber's cursor advances past each entry at
+   publish time — frames already consumed live are never redelivered.
+2. On strict channels a fresh-key re-registration resets the seq state
+   (spec §9.2: a new key is a new session), so a resend is accepted; the
+   spool log keeps strict publish order and the drain is FIFO by log
+   index — delivery order equals publish order across mixed sessions,
+   regardless of the seq numbers the sessions used.
+
 ### Remote access + auth
 
 There is no separate account system. Access control = the registry: a node
@@ -348,6 +371,23 @@ Create `my-node.json`:
   2.1). A `<bundled:qwen4>`-style marker names the bundle explicitly.
 
 ### 3.2 MCP client config template (full surface — clone/deeper setups)
+
+**Which client surface you have matters.** MCP clients connect over one
+of TWO surfaces, and only ONE of them takes a command:
+
+- **Local-command surface (stdio connector)** — the client SPAWNS the
+  server as a local process. It takes a `command` + `args` pair, exactly
+  like the template below. Unsloth-Desktop-class clients (Unsloth
+  Desktop's stdio connector / "Manage MCP servers" surface) belong here.
+- **URL-only surface (remote connector)** — the client connects to an
+  URL and CANNOT spawn a process. A `command`-form snippet does NOT apply
+  there; you need a reachable hub URL instead (section 2's server path).
+
+The all-in-one install (section 1) prints a snippet for the
+local-command surface. Use it with Unsloth Desktop's stdio connector
+(the owner's acceptance stand C verified exactly this shape: a local
+stdio command `ottp-mcp.exe --hub 127.0.0.1:<port>` registered in the
+connector's address field).
 
 Add the OTTP server to your MCP client (Unsloth Desktop, Claude Desktop,
 any MCP-capable framework). The all-in-one installed case is section
@@ -471,7 +511,7 @@ ottp --hub 127.0.0.1:8765 run "join bob-node.json" "recv 1 10"
 | `unsigned` / `bad_signature` / `replay` | strict-channel rejection | re-join (fresh identity + seq reset); frames on strict channels are signed automatically |
 | MCP client shows no tools | server crashed at startup | check stderr of the server process |
 | `AttributeError: ... encode` on send/join | `tokenizers` 1.x resolved (the alpha.2 defect F-311-1) | install the alpha.5 wheel (cap `tokenizers<1`); re-create the venv |
-| install script refuses: `no pin line` / `SHA-256 MISMATCH` | the pin asset is missing or the wheel is corrupt/tampered | re-download ALL release assets from the release page into ONE folder; never install an unverified wheel |
+| install script refuses: `no pin line` / `SHA-256 MISMATCH` / `refusing to install an unverified artifact` | the pin asset is missing (file or line) or the wheel is corrupt/tampered | re-download ALL release assets from the release page into ONE folder; never install an unverified wheel; for pin-less dev layouts only, pass `--allow-missing-pin` / `-AllowMissingPin` (explicit opt-in) |
 | forum prints nothing | config error before bind | read the error line — closed schema, every problem is reported once |
 | workers.dev URL times out | filtered network / edge block | the Cloudflare track is DORMANT (section 2); the local node needs no network |
 
@@ -579,7 +619,12 @@ re-activation.
    No relay network yet (gap G3 stays open).
 2. The sdist ships `test/` but not `registry/` — the sdist test path
    needs a checkout. The RUNTIME needs no checkout: the registry
-   baseline ships inside the package since alpha.5 (item 2.1).
+   baseline ships inside the package since alpha.5 (item 2.1). The sdist
+   gap is DOCUMENTED, not fixed (alpha.6 packaging hygiene): shipping
+   `registry/` (77 MB of pinned tokenizer files) in the sdist would
+   duplicate the 15 MB bundled baseline already inside `proto/_bundled/`
+   — the runtime path is covered either way; a future release may close
+   this by bundling the bundle.
 3. No PyPI upload (OI-5) — install from the release-page wheel or from
    git.
 4. Unigram-profile moderation is a prototype signal; production needs
