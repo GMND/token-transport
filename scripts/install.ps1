@@ -18,6 +18,11 @@ Flags:
   -StateDir <dir> pin the daemon state dir (tests / unusual layouts;
                   default = the product's per-user state dir)
   -NoUp           skip `ottp up` (install + snippet only)
+  -AllowMissingPin
+                  EXPLICIT opt-in: install even when the pin asset
+                  ottp-update.sha256 is missing (default: REFUSE — F1,
+                  acceptance report #38/7847704456; mirrors the updater's
+                  auto_update_allow_missing_pins override)
 
 Exit codes: 0 ok · 1 usage/precondition · 2 verify/install failure ·
 3 hub start failed. The codes are written EXPLICITLY on every failure
@@ -35,7 +40,8 @@ param(
     [string]$Wheel = "",
     [switch]$Mcp,
     [string]$StateDir = "",
-    [switch]$NoUp
+    [switch]$NoUp,
+    [switch]$AllowMissingPin
 )
 
 $ErrorActionPreference = "Stop"
@@ -143,8 +149,10 @@ if ($pinPath) {
         Write-Die "ottp: SHA-256 MISMATCH for $leaf`n  expected: $expected`n  actual:   $actual`nCorrupt or tampered wheel - NOT installing. Re-download the release assets." 2
     }
     Write-Step "sha256 verified: $actual"
+} elseif ($AllowMissingPin) {
+    Write-Warning "ottp: no ottp-update.sha256 pin asset found - installing WITHOUT the integrity check (-AllowMissingPin is set; this is an explicit opt-in). Release installs must keep the pin asset beside the wheel."
 } else {
-    Write-Warning "ottp: no ottp-update.sha256 pin asset found - installing WITHOUT the integrity check. Release installs must keep the pin asset beside the wheel."
+    Write-Die "ottp: no ottp-update.sha256 pin asset found next to the wheel - refusing to install an unverified artifact.`nRe-download ALL release assets from the release page into this folder. Pass -AllowMissingPin to install without the integrity check (not recommended)." 2
 }
 
 # -- 2) virtual environment (the directive: venv -> wheel -> up -> snippet) --

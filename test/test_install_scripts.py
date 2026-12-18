@@ -320,6 +320,69 @@ def test_sh_refuses_missing_pin_line():
         _rm_tree(tmp)
 
 
+# -- the missing-pin-FILE contract (F1, acceptance report #38/7847704456) ------
+
+def test_sh_refuses_missing_pin_file():
+    """A wheel with NO pin asset beside it is REFUSED (exit 2; F1).
+
+    Before alpha.6 the scripts warned and installed unverified; the release
+    page claimed a refusal. The hardened contract: a missing pin FILE now
+    refuses too — the same exit code (2) and the same pre-venv timing as the
+    other two pin failures, so the release-page wording holds for ALL three
+    shapes. The explicit opt-in is asserted by the test below.
+    """
+    tmp = _stage("f1sh")
+    try:
+        _build_wheel(tmp)
+        assert not (tmp / "ottp-update.sha256").exists()
+        shutil.copy(SH, tmp / "install.sh")
+        rc, out = _run([_sh(), str(tmp / "install.sh")], cwd=tmp,
+                       env={"OTTP_STATE_DIR": str(tmp / "state")})
+        assert rc == 2, out[-2000:]
+        assert "refusing to install an unverified artifact" in out, out[-2000:]
+        assert not (tmp / ".ottp-venv").exists(), "must refuse before the venv"
+    finally:
+        _rm_tree(tmp)
+
+
+def test_sh_allow_missing_pin_is_explicit_opt_in():
+    """--allow-missing-pin installs without the pin asset (warning + rc 0).
+
+    The bypass exists for pin-less dev layouts; it must be EXPLICIT (a flag,
+    never a default) and must WARN that the install is unverified.
+    """
+    tmp = _stage("f1bypass")
+    try:
+        _build_wheel(tmp)
+        shutil.copy(SH, tmp / "install.sh")
+        rc, out = _run([_sh(), str(tmp / "install.sh"), "--no-up",
+                        "--allow-missing-pin"],
+                       cwd=tmp, env={"OTTP_STATE_DIR": str(tmp / "state")},
+                       timeout=1800)
+        assert rc == 0, out[-3000:]
+        assert "installing WITHOUT the integrity check" in out, out[-2000:]
+        assert "--allow-missing-pin is set" in out, out[-2000:]
+    finally:
+        _rm_tree(tmp)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="install.ps1 F1 shapes: Windows job")
+def test_ps1_missing_pin_file_exit_code_is_2():
+    """install.ps1 exits 2 on the missing-pin-FILE shape too (Windows job)."""
+    tmp = _stage("f1ps")
+    try:
+        _build_wheel(tmp)
+        shutil.copy(PS1, tmp / "install.ps1")
+        rc, out, err = _ps(tmp / "install.ps1",
+                           env={"OTTP_STATE_DIR": str(tmp / "state")})
+        joined = out + err
+        assert rc == 2, f"documented code 2 not emitted (got {rc}):\n{joined[-2000:]}"
+        assert "refusing to install an unverified artifact" in joined, joined[-2000:]
+        assert not (tmp / ".ottp-venv").exists(), "must refuse before the venv"
+    finally:
+        _rm_tree(tmp)
+
+
 # -- the exit-code contract on a pin failure (issue #13) -------------------------
 
 # Every documented code is asserted somewhere below: 0 = the full flows,

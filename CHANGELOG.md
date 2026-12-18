@@ -13,6 +13,59 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
+## [Unreleased] — 0.3.0-alpha.6 (consolidation; owner instruction OD-CONT #38/7848147898 item 3)
+
+### Fixed
+
+- **F1 (owner-reported; acceptance report #38/7847704456): the install
+  scripts now REFUSE a missing pin FILE.** Before alpha.6, a completely
+  absent `ottp-update.sha256` produced a WARNING + an unverified install
+  (exit 0) — contradicting the release page's refusal claim. Both
+  `install.sh` and `install.ps1` now refuse with exit code 2 (the same
+  contract as the two existing pin failures), before the venv is created.
+  Explicit opt-in bypass: `--allow-missing-pin` / `-AllowMissingPin`
+  (mirrors the updater's `auto_update_allow_missing_pins` override; the
+  integrity invariant stays the default). The release-page wording is
+  unchanged in spirit — it is now true for ALL THREE missing/mismatch
+  shapes. Disposition: owner option (a), ARCH-10 audit on tracker #14
+  (comment 7849318180). Behavior tests: missing-file refusal + the
+  explicit opt-in (both scripts).
+
+### Added
+
+- **O-1/O-2 spool-cursor semantics verified + behavior-tested** (owner
+  acceptance observations, report #38/7847704456). Source verification:
+  the delivery cursor is keyed by `node_id` ONLY — a fresh ephemeral
+  signing key under the same node_id still drains the offline backlog
+  (O-1: the black-box empty-backlog sighting is a join-timing artifact —
+  the hub drains into the inbox AT join; live-delivered frames advance
+  the cursor at publish and are never redelivered). On strict channels a
+  fresh-key re-registration resets seq (§9.2) and the drain stays FIFO by
+  log index — delivery order equals publish order across mixed sessions
+  (O-2). NOT a defect; no product-code change. New behavior tests in
+  `test/test_spool.py` (fresh-key rejoin drain + strict-channel
+  fresh-key resend FIFO order); semantics documented in
+  `docs/release-instructions.md` (Spool section).
+
+- **MCP onboarding clarification** (alpha.6 item 3):
+  `docs/release-instructions.md` section 3.2 now distinguishes the
+  local-command (stdio) surface — which takes a `command` + `args`
+  snippet, Unsloth-Desktop-class clients included — from the URL-only
+  remote-connector surface, and names the owner-verified stand-C shape
+  (local stdio command registered in the connector's address field).
+
+### Changed
+
+- **Packaging hygiene: the sdist registry gap is DOCUMENTED, not fixed**
+  (alpha.6 item 4). `registry/` (77 MB) stays out of the sdist; the
+  15 MB bundled baseline inside `proto/_bundled/` already covers the
+  runtime path. Rationale + the future closure option recorded in
+  `docs/release-instructions.md` section 8 (known limitations).
+
+- **Behaviour tests grown to 390 tests + 33 subtests** at this release
+  (verified with `pytest --collect-only`: 390 collected items; +5 since
+  alpha.5: F1 refusal + opt-in + ps1 missing-file shape, O-1 + O-2).
+
 ## [0.3.0-alpha.5] — 2026-12-18
 
 ### Added
