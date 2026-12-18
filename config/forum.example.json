@@ -2,7 +2,7 @@
   "public": false,
   "host": "127.0.0.1",
   "port": 8765,
-  "registry": "registry/registry.json",
+  "registry": null,
   "spool_dir": ".forum-spool",
   "default_mode": "strict",
   "legacy_channels": [],

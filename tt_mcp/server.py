@@ -22,8 +22,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from pathlib import Path
 
+from proto.bundled import REGISTRY_ENV, registry_source, resolve_registry_path
 from proto.transport import TransportError
 
 from . import __version__
@@ -63,7 +63,10 @@ def build_server(session: TransportSession):
             "Join the transport as a node: verifies the tokenizer file "
             "against the registry SHA-256 pin for `family`, generates an "
             "Ed25519 identity and registers with the hub on the family "
-            "channel. Replaces any previously joined node."
+            "channel. Replaces any previously joined node. `tokenizer_path` "
+            "may name a file that does not exist on disk — the tokenizer "
+            "bundled in the package for `family` is used instead (offline, "
+            "no repo clone); the pin check is unchanged either way."
         ),
     )
     async def join(node_id: str, family: str, tokenizer_path: str) -> dict:
@@ -105,7 +108,11 @@ def build_server(session: TransportSession):
         ),
     )
     async def status() -> dict:
-        return session.status()
+        st = session.status()
+        # which pin table this session runs against: bundled / env / local /
+        # explicit (item 2.1 — the refresh path must be visible to the client)
+        st["registry"]["source"] = registry_source(session.registry_path)
+        return st
 
     return server
 
@@ -120,7 +127,9 @@ def main(argv=None) -> None:
         ),
     )
     ap.add_argument("--registry", default=None,
-                    help="path to registry.json (default: ./registry/registry.json)")
+                    help="path to registry.json; default: $OTTP_REGISTRY, then "
+                         "./registry/registry.json, then the registry baseline "
+                         "bundled in the package")
     ap.add_argument("--node-config", default=None,
                     help="node config JSON to auto-join at startup")
     ap.add_argument("--hub", default=None,
@@ -131,10 +140,14 @@ def main(argv=None) -> None:
                     version=f"ottp {__version__}")
     args = ap.parse_args(argv)
 
-    registry_path = (Path(args.registry) if args.registry
-                     else Path.cwd() / "registry" / "registry.json")
+    # Registry resolution (OD-ALLINONE-01 item 2.1): --registry, then
+    # $OTTP_REGISTRY, then ./registry/registry.json, then the baseline shipped
+    # inside the package. An MCP client that only has the installed package
+    # still gets the full family table, offline.
+    registry_path = resolve_registry_path(args.registry)
     if not registry_path.exists():
-        ap.error(f"registry not found: {registry_path} (pass --registry)")
+        ap.error(f"registry not found: {registry_path} (pass --registry, or set "
+                 f"{REGISTRY_ENV})")
 
     try:
         session = TransportSession(registry_path, hub_addr=args.hub)

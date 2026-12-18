@@ -18,6 +18,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import bundled as _bundled
+
 
 class RegistryError(ValueError):
     """Raised for unknown families or hash mismatches."""
@@ -53,15 +55,23 @@ class Registry:
     Reads the pinned family table once and verifies presented tokenizer
     files against the SHA-256 pins — access control over *which model
     families* may connect, never over what a node says.
+
+    The document itself is resolved by ``bundled.resolve_registry_path``
+    (owner directive OD-ALLINONE-01 item 2.1): an explicit path, then
+    ``OTTP_REGISTRY``, then ``./registry/registry.json``, then the baseline
+    shipped inside the package — so an installed wheel reads the same family
+    table with no repo clone and no network.
     """
 
-    def __init__(self, path):
-        """Load and parse the registry JSON at ``path``.
+    def __init__(self, path=None):
+        """Load and parse a registry JSON document.
 
-        Family ``tokenizer_path`` entries resolve relative to the registry
-        file's directory.
+        ``path`` None resolves through ``bundled.resolve_registry_path``
+        (explicit -> ``OTTP_REGISTRY`` -> ``./registry/registry.json`` ->
+        the shipped baseline). Family ``tokenizer_path`` entries resolve
+        relative to the registry file's directory.
         """
-        self.path = Path(path)
+        self.path = _bundled.resolve_registry_path(path)
         doc = json.loads(self.path.read_text(encoding="utf-8"))
         self.version = doc.get("registry_version", "0")
         self._families = {}
@@ -73,7 +83,11 @@ class Registry:
                 license=entry["license"],
                 sha256=entry["sha256"].lower(),
                 vocab_size=int(entry["vocab_size"]),
-                tokenizer_path=str(base / entry["tokenizer_file"]),
+                # An absolute entry passes through; a relative one resolves
+                # against the registry file's directory (unchanged semantics).
+                tokenizer_path=str(Path(entry["tokenizer_file"])
+                                   if Path(entry["tokenizer_file"]).is_absolute()
+                                   else base / entry["tokenizer_file"]),
                 vocab_sha256=str(entry.get("vocab_sha256", "")).lower(),
                 source=entry.get("source", ""),
                 retrieved=entry.get("retrieved", ""),

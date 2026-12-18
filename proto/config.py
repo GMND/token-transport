@@ -16,7 +16,9 @@ The schema is tiny and closed:
     {
       "node_id":   "<string>",   # required
       "family":    "<string>",   # required — registry family name
-      "tokenizer": "<path>"      # required — relative to the config file
+      "tokenizer": "<path>"      # required — relative to the config file;
+                               #   a name that is not on disk selects the
+                               #   tokenizer BUNDLED in the package (no clone)
     }
 
 Every deviation raises ``ConfigError`` (a ``ValueError``): missing file,
@@ -47,6 +49,12 @@ class NodeConfig:
     ``tokenizer_path`` resolves ``tokenizer`` against that file's directory
     unless it is already absolute. The dataclass is frozen: validation is
     the only mutation a config ever sees.
+
+    A ``tokenizer`` value that does not exist on disk is NOT a validation
+    error: it is the bundle marker (owner directive OD-ALLINONE-01 item 2.1).
+    ``Node.join`` materialises the shipped tokenizer for ``family`` in that
+    case, so an installed wheel joins with no repo clone and no download.
+    Validation stays type/shape-only, exactly as before.
     """
 
     node_id: str

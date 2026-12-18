@@ -25,6 +25,15 @@ ottp-mcp = "tt_mcp.server:main"
 [tool.setuptools]
 packages = ["proto", "tt_mcp"]
 
+# OD-ALLINONE-01 (#38 comment 7820652742) item 2.1 — the baseline registry ships
+# INSIDE the distribution: `ottp` resolves families, hash pins and the pinned
+# tokenizer files from package data, so an installed wheel needs no repo clone
+# and no network. The files under proto/_bundled/ are GENERATED from the pinned
+# tokenizer files (tools/build_bundled_registry.py); each payload is sha256-verified
+# against proto/_bundled/manifest.json before it is loaded.
+[tool.setuptools.package-data]
+proto = ["_bundled/*.json", "_bundled/*.gz"]
+
 [tool.ruff]
 # ROADMAP S3 — lint + docstring gate (`ruff check .` must exit 0 and run in CI).
 # line-length 88 = ruff default; repo style is ~72-79 cols so this is lenient:

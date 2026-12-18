@@ -109,12 +109,15 @@ import re
 import sys
 from pathlib import Path
 
+from .bundled import resolve_registry_path
 from .hub import Hub
 from .registry import Registry
 from .transport import HubServer, TransportError, log_event
 
 #: The config file's complete key set — the schema is closed (unknown keys fail).
 #: One required key; every other key is optional with the documented default.
+#: ``registry`` null/absent selects the baseline registry bundled in the package
+#: (OD-ALLINONE-01 item 2.1: the hub runs from an installed wheel, no clone).
 FORUM_KEYS = ("public", "host", "port", "registry", "spool_dir",
               "default_mode", "legacy_channels", "strict_channels",
               "auto_update", "auto_update_repo", "auto_update_state_dir",
@@ -171,9 +174,15 @@ def load_forum_config(path) -> dict:
     if default_mode not in ("strict", "legacy"):
         raise ForumError(
             "forum config 'default_mode' must be 'strict' or 'legacy'")
-    registry = data.get("registry", "registry/registry.json")
-    if not isinstance(registry, str) or not registry:
-        raise ForumError("forum config 'registry' must be a non-empty string")
+    # Absent/null "registry" = the baseline bundled in the package (item 2.1);
+    # a non-empty string is still validated and used verbatim.
+    registry = data.get("registry")
+    if registry is None:
+        registry = resolve_registry_path(None)
+        registry = str(registry)
+    elif not isinstance(registry, str) or not registry:
+        raise ForumError("forum config 'registry' must be a non-empty string "
+                         "or null")
     spool_dir = data.get("spool_dir")
     if spool_dir is not None and (not isinstance(spool_dir, str)
                                   or not spool_dir):
@@ -267,7 +276,10 @@ class ForumServer:
         """
         self.cfg = cfg
         self.hub = Hub(spool_dir=cfg.get("spool_dir"))
-        self.registry = Registry(cfg["registry"])
+        # A config with no "registry" key runs on the baseline shipped inside
+        # the package (OD-ALLINONE-01 item 2.1): the hub daemon needs no repo
+        # clone. An explicit path still wins, unchanged.
+        self.registry = Registry(cfg.get("registry") or None)
         self.server = HubServer(self.hub)
         self._families = {}    # channel -> family name (registry-backed)
         self._started = False

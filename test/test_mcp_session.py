@@ -75,10 +75,30 @@ class TestJoinAndStatus:
         info = session.join("x", "llama3", QWEN3)
         assert "unknown tokenizer family" in info["error"]
 
-    def test_join_missing_file(self, session):
+    def test_join_missing_file_falls_back_to_the_bundle(self, session,
+                                                        tmp_path, monkeypatch):
+        """A config path that is not on disk = the bundled baseline (item 2.1).
+
+        An installed package has no repo tree, so a node config written by a
+        client carries a path that does not exist. The join must still work:
+        the shipped tokenizer for the family is materialised, verified against
+        the registry pin, and the node joins.
+        """
+        monkeypatch.setenv("OTTP_STATE_DIR", str(tmp_path / "state"))
         info = session.join("x", "qwen3",
                             REPO / "registry" / "tokenizers" / "nope.json")
-        assert "not found" in info["error"]
+        assert "error" not in info, info
+        assert info["family"] == "qwen3" and info["channel"] == 1001
+        materialised = tmp_path / "state" / "qwen3-tokenizer.json"
+        assert materialised.is_file()
+        from proto.bundled import bundled_family
+        assert info["tokenizer_sha256"] == bundled_family("qwen3")["sha256"]
+
+    def test_join_missing_file_unknown_family_is_an_error(self, session):
+        """No file AND no bundle for the family = a registry error (exit 2)."""
+        info = session.join("x", "no-such-family", "/nowhere/tok.json")
+        assert info["error"].startswith("RegistryError:")
+        assert "no baseline for family" in info["error"]
 
     def test_join_hash_mismatch_tampered(self, session, tmp_path):
         # Cycle-37 lesson: XOR with 0xFF guarantees a byte difference

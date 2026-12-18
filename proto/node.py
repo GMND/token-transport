@@ -19,10 +19,14 @@ against the config file — any deviation raises ``ConfigError`` before the
 registry or the hub is touched.
 
 Join procedure:
-  1. verify the presented tokenizer file against the registry hash
-  2. generate an Ed25519 identity keypair (prototype: in-memory;
+  1. resolve the tokenizer file — the config's path when it exists, else the
+     tokenizer BUNDLED in the package for that family (item 2.1: an installed
+     wheel joins with no repo clone and no download; the pinned bytes are the
+     same, so the pin check below is unchanged)
+  2. verify the presented tokenizer file against the registry hash
+  3. generate an Ed25519 identity keypair (prototype: in-memory;
      production: key custody is the operator's problem)
-  3. register with the hub on the family channel — the registration is
+  4. register with the hub on the family channel — the registration is
      the spec v0.3 §9.4 attestation record ``(channel, node_id) →
      (public_key_hex, vocab_sha256)``; ``Node.join`` passes the
      family's registry fingerprint through (issue #39)
@@ -60,6 +64,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from tokenizers import Tokenizer
 
+from .bundled import resolve_tokenizer_file
 from .config import load_node_config
 from .framing import (VERSION_V2, decode_frame, encode_frame,
                       encode_frame_v2, frame_v2_prefix)
@@ -225,14 +230,19 @@ class Node:
         """
         cfg = load_node_config(config_path)
 
+        # 0. the tokenizer file: the config's value when it exists, otherwise
+        #    the baseline shipped inside the package (OD-ALLINONE-01 item 2.1 —
+        #    an installed node joins with no repo clone, no download)
+        tok_path = resolve_tokenizer_file(cfg.family, cfg.tokenizer_path)
+
         # 1. registry hash check — first line of defense against crude fakes
-        fam = registry.verify_tokenizer(cfg.family, cfg.tokenizer_path)
+        fam = registry.verify_tokenizer(cfg.family, tok_path)
 
         # 2. identity
         identity = Ed25519PrivateKey.generate()
 
         # 3. tokenizer + hub registration (§9.4: fam.vocab_sha256 rides along)
-        tokenizer = Tokenizer.from_file(str(cfg.tokenizer_path))
+        tokenizer = Tokenizer.from_file(str(tok_path))
         return cls(cfg.node_id, fam.name, tokenizer, identity, hub,
                    fam.channel, vocab_sha256=fam.vocab_sha256)
 

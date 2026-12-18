@@ -197,7 +197,9 @@ it against a spawned server process with a real MCP client.
 | `CHANGELOG.md` | release history (protocol + package versions) |
 | `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, forum server (standalone coordinator), hub auto-update (`updater.py`), structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
-| `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files |
+| `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files — the AUTHORITY the bundle is generated from |
+| `proto/_bundled/` | GENERATED baseline registry shipped inside the package (`manifest.json` + one gzipped pinned tokenizer per family) — `ottp` joins with no repo clone and no download |
+| `tools/build_bundled_registry.py` | regenerate / verify that bundle (`--check` = CI gate) |
 | `experiment/run_experiment.py` | the runnable 5-phase demo |
 | `bench/bench.py` | primary-statistics benchmarks: throughput, send→recv latency, frame size vs JSON/UTF-8 baselines, restart resilience (`--smoke` for CI; results table in `bench/RESULTS.md`) |
 | `bench/ci-results/` | full-run benchmark JSON committed from CI-matrix dispatches (`bench-full-matrix.yml`; `<date>-<sha>/` dirs — per-OS provenance behind the RESULTS.md tables) |
@@ -220,6 +222,40 @@ it against a spawned server process with a real MCP client.
 Every entry pins the official tokenizer file by SHA-256 plus a `vocab_sha256`
 interop fingerprint. Licenses must permit tokenizer redistribution/use;
 closed-lab tokenizers are excluded by design.
+
+### The baseline ships inside the package
+
+The same table (and the pinned tokenizer bytes) travel with the distribution in
+`proto/_bundled/`, so an installed `ottp` needs **no repo clone and no network**
+(owner directive OD-ALLINONE-01, #38 comment 7820652742, item 2.1). The registry
+a process uses resolves in this order:
+
+1. `--registry PATH` (CLI and `ottp-mcp`; forum config `"registry"`) — always wins;
+2. `$OTTP_REGISTRY` — the **refresh path**: point at a newer `registry.json`
+   anywhere on disk, no reinstall needed;
+3. `./registry/registry.json` in the working directory — a checkout keeps its own
+   data (unchanged behavior);
+4. the bundled baseline (`proto/_bundled/`) — offline-first, used when there is
+   no clone.
+
+`ottp ... status` reports `registry.source` (`explicit` / `env` / `local` /
+`bundled`), so you can always see which pin table a node is running against.
+
+A node config's `tokenizer` path is used as-is when the file exists. When it does
+not — the shape an installed client produces — the bundled tokenizer for that
+family is materialised into the user state dir (`%LOCALAPPDATA%/ottp` on Windows,
+`~/Library/Application Support/ottp` on macOS, `$XDG_STATE_HOME/ottp` or
+`~/.local/state/ottp` elsewhere; override with `$OTTP_STATE_DIR`) and verified
+against the registry pin like any other file. The bytes are byte-identical to the
+pinned file, so the join-time access control is unchanged.
+
+Regenerate the bundle after any registry refresh (the pinned files are the
+authority; the build refuses to write when either fingerprint disagrees):
+
+```bash
+python tools/build_bundled_registry.py            # write the bundle
+python tools/build_bundled_registry.py --check    # verify only (CI gate)
+```
 
 ## Spec versions
 

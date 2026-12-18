@@ -21,6 +21,11 @@ jobs:
           python-version: "3.13"
       - name: Install package + dependencies (editable, incl. MCP extra)
         run: python -m pip install -e ".[test,mcp]"
+      - name: Verify the bundled registry baseline matches registry.json
+        # OD-ALLINONE-01 (#38 comment 7820652742) item 2.1: proto/_bundled/ is
+        # GENERATED from the pinned tokenizer files, so a stale bundle must fail
+        # CI rather than ship (families, both fingerprints, payload hashes).
+        run: python tools/build_bundled_registry.py --check
       - name: Run test suite
         run: python -m pytest test/ -q
       - name: Run demo experiment

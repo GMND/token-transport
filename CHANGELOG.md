@@ -17,6 +17,32 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **The registry baseline ships INSIDE the package** (`proto/_bundled/` +
+  `proto/bundled.py`; owner directive OD-ALLINONE-01, #38 comment 7820652742,
+  item 2.1 — alpha.5 is the all-in-one local node, so one install command must
+  give a working node with no repo clone). The distribution now carries the
+  family table, both fingerprints (`sha256` file pin + `vocab_sha256` interop
+  key per spec v0.2 section 2) and a **byte-identical gzip of every pinned
+  tokenizer file**; a node joins offline, and the materialised file still
+  verifies against the registry's own pin, so join-time access control keeps
+  its exact spec v0.1 section 2 semantics. Registry resolution order:
+  `--registry` (CLI / `ottp-mcp` / forum config) -> `$OTTP_REGISTRY` (the
+  documented refresh path for newer registry data, no reinstall) ->
+  `./registry/registry.json` (a checkout keeps its own data) -> the bundled
+  baseline. A node config's `tokenizer` path is used when the file exists; when
+  it does not, the bundled tokenizer for that family is materialised into the
+  user state dir (`%LOCALAPPDATA%/ottp` / `~/Library/Application Support/ottp`
+  / `$XDG_STATE_HOME/ottp`; override `$OTTP_STATE_DIR`). `ottp` and `ottp-mcp`
+  `status` now report `registry.source` (`explicit` / `env` / `local` /
+  `bundled`). Forum config: `"registry": null` (or absent) runs the hub on the
+  baseline. `tools/build_bundled_registry.py` regenerates the bundle from the
+  pinned files and `--check` verifies the committed one (it refuses to build
+  when either fingerprint disagrees with `registry.json`). Wire format
+  unchanged (`PROTOCOL` stays 1); no registry data or pin changed. Tests: 21
+  new behavior tests (`test/test_bundled_registry.py` + the two session-join
+  cases); the suite grew to **346 tests + 33 subtests** (verified with
+  `pytest --collect-only`).
+
 - **`spec/sync-draft.md`** — DRAFT protocol sketch for hub-to-hub sync
   (FidoNet-style store-and-forward relay; issue #9; owner instructions
   7763076144 item 3 + 7763417532 item 5 — the sketch is required before the
@@ -45,8 +71,9 @@ ROADMAP v3 Stage 2 — issue #71).
   old node stays joinable and is recorded as `unknown` (item 12).
   COMPATIBLE extension: `PROTOCOL` stays 1 and the frame wire bytes are
   unchanged (item 24). Tests: 19 new behavior tests (10 forum/census + 3
-  transport + 3 aggregator + 3 version-of-record; the suite grew to 322
-  tests + 33 subtests, verified with `pytest --collect-only`).
+  transport + 3 aggregator + 3 version-of-record; the suite was 322
+  tests + 33 subtests at that commit, verified with `pytest --collect-only`;
+  the bundled-registry entry above grew it to 346 + 33).
 
 ### Fixed
 

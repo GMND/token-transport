@@ -3,7 +3,10 @@
 Modes
 -----
     ottp [--registry PATH] [--hub HOST:PORT] [repl]
-                             command loop on stdin (default)
+                             command loop on stdin (default). The registry
+                             resolves to --registry, then $OTTP_REGISTRY, then
+                             ./registry/registry.json, then the baseline bundled
+                             in the package — an installed wheel needs no clone.
     ottp [--registry PATH] [--hub HOST:PORT] run CMD ...
                              run command lines from argv
 
@@ -55,8 +58,8 @@ import argparse
 import json
 import shlex
 import sys
-from pathlib import Path
 
+from proto.bundled import REGISTRY_ENV, registry_source, resolve_registry_path
 from proto.transport import TransportError, parse_hub_addr
 from tt_mcp.session import TransportSession
 
@@ -127,7 +130,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     ap.add_argument("--registry", default=None, metavar="PATH",
-                    help="registry.json to use (default: ./registry/registry.json)")
+                    help="registry.json to use; default: $OTTP_REGISTRY, then "
+                         "./registry/registry.json, then the registry baseline "
+                         "bundled in the package (no repo clone needed)")
     ap.add_argument("--hub", default=None, metavar="HOST:PORT",
                     help="attach to a localhost hub process at HOST:PORT "
                          "instead of the in-process hub (issue #68, B3-(a) "
@@ -153,11 +158,14 @@ def main(argv=None) -> int:
         print(f"ottp: error: {e}", file=sys.stderr)
         return EXIT_USAGE
 
-    registry_path = (Path(args.registry) if args.registry
-                     else Path.cwd() / "registry" / "registry.json")
+    # Registry resolution (OD-ALLINONE-01 item 2.1): explicit --registry wins,
+    # then $OTTP_REGISTRY, then ./registry/registry.json, then the baseline
+    # shipped INSIDE the package — so an installed wheel runs with no repo
+    # clone and no network. The resolved path goes on the session status.
+    registry_path = resolve_registry_path(args.registry)
     if not registry_path.exists():
         print(f"ottp: registry not found: {registry_path} "
-              f"(pass --registry)", file=sys.stderr)
+              f"(pass --registry, or set {REGISTRY_ENV})", file=sys.stderr)
         return EXIT_REGISTRY
     if args.hub is not None:
         try:
@@ -265,7 +273,12 @@ def _execute(session, line: str):
         return _ok(cmd, {"messages": result}), False, EXIT_OK
 
     if cmd == "status":
-        return _ok(cmd, session.status()), False, EXIT_OK
+        st = session.status()
+        # where this session's registry came from (bundled / env / local /
+        # explicit) — an operator must always be able to tell which pin table
+        # a node is running against (item 2.1 refresh path).
+        st["registry"]["source"] = registry_source(session.registry_path)
+        return _ok(cmd, st), False, EXIT_OK
 
     msg = (f"unknown command: {cmd!r} "
            f"(commands: join, send, send --tokens, recv, status, exit)")

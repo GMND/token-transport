@@ -25,6 +25,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tokenizers import Tokenizer
 
+from proto.bundled import resolve_tokenizer_file
 from proto.hub import Hub
 from proto.node import Node, NodeError
 from proto.registry import Registry, RegistryError
@@ -63,11 +64,18 @@ class TransportSession:
 
         Verifies the tokenizer file against the registry pin, generates an
         Ed25519 identity, and registers with the hub — the same procedure
-        as Node.join.
+        as Node.join. A ``tokenizer_path`` that names no file on disk selects
+        the tokenizer BUNDLED in the package for ``family`` (OD-ALLINONE-01
+        item 2.1): the MCP tool surface stays usable from an installed wheel
+        with no repo clone, and the pin check is unchanged.
         """
-        tok_path = Path(tokenizer_path)
-        if not tok_path.exists():
-            return {"error": f"tokenizer file not found: {tok_path}"}
+        try:
+            # ValueError covers the no-bundle-for-family case (the resolver
+            # avoids a circular import with proto.registry and raises a
+            # ValueError carrying the "RegistryError:" classifier prefix).
+            tok_path = resolve_tokenizer_file(family, tokenizer_path)
+        except (RegistryError, ValueError) as e:
+            return {"error": str(e)}
         try:
             fam = self.registry.verify_tokenizer(family, tok_path)
         except RegistryError as e:
