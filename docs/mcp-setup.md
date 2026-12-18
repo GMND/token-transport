@@ -20,6 +20,17 @@ Two deployment modes of the SAME software (one codebase, no forks):
 
 ## 1. Install
 
+**One-click (v0.3.0-alpha.5 onward):** the release page carries
+`install.bat` / `install.ps1` / `install.sh` — download the release assets
+into one folder and run the script for your platform. It creates the venv,
+verifies the wheel's SHA-256 against `ottp-update.sha256` before installing,
+installs it, starts the local hub daemon (`ottp up`) and prints the MCP
+config snippet for your AI client (full detail: `docs/release-instructions.md`
+section 9.1; owner directive OD-ALLINONE-01 item 2.4). Boot-time autostart
+is NOT installed by the scripts (opt-in only).
+
+Manual install:
+
 ```bash
 python -m venv .ottp-venv
 # Windows: .ottp-venv\Scripts\activate     Linux/macOS: source .ottp-venv/bin/activate

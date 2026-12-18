@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 .venv/
+.ottp-venv/
 dist/
 build/
 .tt-spool/

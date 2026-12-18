@@ -17,6 +17,28 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **One-click install scripts shipped with the release assets**
+  (`scripts/install.ps1` + `scripts/install.bat` + `scripts/install.sh`;
+  owner directive OD-ALLINONE-01, #38 comment 7820652742, item 2.4). Flow
+  per the directive: venv -> install the released wheel (SHA-256 verified
+  against the `ottp-update.sha256` pin asset BEFORE pip sees it — a
+  mismatch or a missing pin line refuses the install) -> `ottp up` (local
+  hub daemon, 127.0.0.1:8765 default, auto-increment on conflict; an
+  already-running daemon is kept — idempotent re-runs) -> print the MCP
+  client config snippet (absolute venv path for `ottp-mcp`, hub address
+  127.0.0.1:<port>; no `--registry` — the bundled baseline is offline-first).
+  Windows: `install.bat` is the one-click launcher (delegates to
+  `install.ps1`; exits 1 with guidance when PowerShell is missing); POSIX:
+  `install.sh` (plain sh, no bashisms; the venv layout adapts to the host —
+  `bin/` on POSIX, `Scripts/` for a POSIX shell running on Windows).
+  Guardrail 7: the hub binds 127.0.0.1 by default; the snippet points at
+  127.0.0.1:<port>; NO boot autostart is installed (boot-time autostart is
+  opt-in only — documented decision); no credentials anywhere. Tests: 7 new
+  behavior tests (`test/test_install_scripts.py` — parse guards for all
+  three scripts, pin match/miss/mismatch refusals, the full sh flow on
+  every platform, the full ps1 flow on the Windows job); the suite grew to
+  **378 tests + 33 subtests** (verified with `pytest --collect-only`).
+
 - **`ottp-mcp` auto-start of the hub daemon** (`proto/autostart.py` +
   the `--hub` wiring in `tt_mcp/server.py`; owner directive
   OD-ALLINONE-01, #38 comment 7820652742, item 2.3 — zero-action first

@@ -432,6 +432,37 @@ ottp --hub 127.0.0.1:8765 run "join config/node.example.json" "send hello from a
 Expected: the forum prints `forum listening on 127.0.0.1:8765`; the CLI
 join/send/status prints JSON objects with exit 0.
 
+### 9.1 One-click install (v0.3.0-alpha.5 onward)
+
+From `v0.3.0-alpha.5` on, every release page also carries the one-click
+install scripts (owner directive OD-ALLINONE-01 item 2.4, #38 comment
+7820652742). Download the release assets (the wheel, `ottp-update.sha256`,
+and the three scripts) into ONE folder, then:
+
+- **Windows:** double-click `install.bat` (or
+  `powershell -ExecutionPolicy Bypass -File install.ps1`).
+- **Linux/macOS:** `sh install.sh` from that folder.
+
+The script does the whole flow for you: creates a virtual environment ->
+verifies the wheel's SHA-256 against `ottp-update.sha256` BEFORE installing
+(a mismatch or a missing pin line REFUSES the install) -> installs the
+verified wheel -> starts the local hub daemon (`ottp up`, 127.0.0.1:8765
+default, auto-increment on port conflict) -> prints the MCP client config
+snippet (the absolute path to `ottp-mcp` inside the venv + the hub address
+`127.0.0.1:<port>`). Paste the printed snippet into your AI client's MCP
+config and restart the client.
+
+Flags: `--wheel PATH` / `-Wheel PATH` install a specific wheel; `--mcp` /
+`-Mcp` also install the MCP extra (needs network — the `mcp` extra is
+PyPI-only until the PyPI hold lifts, OI-5/#36; without it the transport
+itself works); `--state-dir DIR` / `-StateDir DIR` pin the daemon state
+dir; `--no-up` / `-NoUp` skip the hub start. Re-running is safe: an
+already-running daemon is kept, and the snippet reports its real port.
+
+Boot-time autostart is NOT installed by the scripts — boot autostart is
+opt-in only (guardrail 7; documented decision). The hub binds 127.0.0.1
+by default; exposure is a documented conscious choice.
+
 ## 10. License
 
 Apache-2.0 — see `LICENSE`. Bundled tokenizer files are governed by their

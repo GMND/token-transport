@@ -98,8 +98,16 @@ before the apply.
 ## Release operator duties (per release)
 
 1. Attach the wheel artifact to the GitHub release.
-2. Attach `ottp-update.sha256` — one line: `<sha256-of-wheel>  <wheel-name>`.
-3. Nothing else. The mechanism verifies, applies, restarts, and logs.
+2. Attach `ottp-update.sha256` — one line per artifact: `<sha256-of-X>  <X-name>`
+   (the wheel AND the sdist; the alpha.4 release is the model).
+3. From `v0.3.0-alpha.5` on, also attach the one-click install scripts
+   (`scripts/install.ps1`, `scripts/install.bat`, `scripts/install.sh` —
+   owner directive OD-ALLINONE-01 item 2.4). The install scripts verify the
+   wheel against `ottp-update.sha256` BEFORE pip sees it, so the pin asset
+   and the scripts must ship together. End-user flow: download the release
+   assets, run `install.bat` (Windows) or `sh install.sh` (POSIX) — venv ->
+   verified wheel -> `ottp up` -> the MCP config snippet is printed.
+4. Nothing else. The mechanism verifies, applies, restarts, and logs.
 
 ## Cloudflare Durable Object deployment
 
