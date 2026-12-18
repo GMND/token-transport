@@ -13,6 +13,21 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
+## [Unreleased]
+
+### Added
+
+- **alpha.7 federation design + multi-node readiness (docs-only; tracker #17;
+  OD-CONT #38/7848147898 item 3):** `docs/relay-design.md` (cross-hop trust
+  model, replay protection layers, registry pin distribution, cursor
+  federation on the alpha.6 O-1/O-2 outcome, the alpha.8 prototype test
+  gates); `docs/protocol-versioning.md` (the protocol v2 migration plan —
+  version surfaces, forced-v2 triggers, the SPEC.md section 10 migration
+  template; the wire format stays UNCHANGED); `docs/second-node-guide.md`
+  (second machine/VM on one forum — two-node + two-hub shapes, cross-machine
+  census verification, offline drain across machines). NO relay
+  implementation ships (alpha.8, opt-in only). README doc links updated.
+
 ## [0.3.0-alpha.6] — 2026-12-18 (consolidation; owner instruction OD-CONT #38/7848147898 item 3)
 
 ### Fixed

@@ -634,7 +634,11 @@ re-activation.
    model-based perplexity + reputation mechanics.
 5. Hub-to-hub sync (FidoNet-style store-and-forward relay) = binding
    product direction (7763076144 item 3), DEFERRED until a second node
-   exists (7784316117). The architecture does not preclude it.
+   exists (7784316117). The architecture does not preclude it. The alpha.7
+   design documents (`docs/relay-design.md`,
+   `docs/protocol-versioning.md`) plan the path; the alpha.8 slot ships the
+   opt-in local relay prototype. Putting a SECOND machine on one forum is
+   available today — see `docs/second-node-guide.md`.
 
 ## 9. Release-page quick path (copy-paste)
 
