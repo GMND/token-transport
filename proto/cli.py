@@ -143,6 +143,22 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="run COMMAND lines from argv, then exit")
     run.add_argument("commands", nargs="+", metavar="COMMAND",
                      help="a command line to execute (repeatable)")
+    # Daemon commands (OD-ALLINONE-01 item 2.2): `ottp up` brings the
+    # local hub daemon up (127.0.0.1:8765 default, auto-increment, lock
+    # file, log file, persistent identity, detached); `ottp status`
+    # reports it; `ottp down` stops it. They never touch a session.
+    up = sub.add_parser("up", help="start the local hub daemon (detached)")
+    up.add_argument("--port", type=int, default=None, metavar="PORT",
+                    help="listen port (default 8765; auto-increment on "
+                         "conflict; 0 = OS-assigned)")
+    up.add_argument("--host", default=None, metavar="HOST",
+                    help="bind address (default 127.0.0.1 — guardrail 7: "
+                         "exposure is a documented conscious choice)")
+    up.add_argument("--family", default=None, metavar="FAMILY",
+                    help="identity family for the FIRST run only "
+                         "(default qwen4 — the active test scope, ARCH-9)")
+    sub.add_parser("status", help="report the local hub daemon (JSON)")
+    sub.add_parser("down", help="stop the local hub daemon")
     return ap
 
 
@@ -157,6 +173,11 @@ def main(argv=None) -> int:
     except UsageError as e:
         print(f"ottp: error: {e}", file=sys.stderr)
         return EXIT_USAGE
+
+    # Daemon commands first (OD-ALLINONE-01 item 2.2): they manage the
+    # local hub daemon and need no session, no registry load, no hub.
+    if args.mode in ("up", "status", "down"):
+        return _daemon_command(args)
 
     # Registry resolution (OD-ALLINONE-01 item 2.1): explicit --registry wins,
     # then $OTTP_REGISTRY, then ./registry/registry.json, then the baseline
@@ -186,6 +207,48 @@ def main(argv=None) -> int:
     if args.mode == "run":
         return cmd_run(session, args.commands)
     return cmd_repl(session)              # repl mode (also the no-subcommand default)
+
+
+# -- daemon commands (OD-ALLINONE-01 item 2.2) ------------------------------------
+
+def _daemon_command(args) -> int:
+    """Dispatch `ottp up` / `ottp status` / `ottp down` (the daemon trio).
+
+    One JSON object on stdout per invocation (the CLI output contract);
+    exit codes follow the CLI map: 0 ok · 1 usage · 2 registry ·
+    3 protocol (a daemon already up, a failed start, no live daemon for
+    `status`/`down`) · 4 timeout. `--host` is the explicit conscious-
+    choice escape hatch (guardrail 7): the default binds 127.0.0.1.
+    """
+    from proto.daemon import (DEFAULT_HOST, DEFAULT_PORT, DaemonError,
+                              start, status, stop)
+
+    cmd = args.mode
+    if cmd == "up":
+        host = args.host or DEFAULT_HOST
+        port = args.port if args.port is not None else DEFAULT_PORT
+        family = args.family
+        try:
+            rec = start(host=host, port=port, family=family or "qwen4")
+        except DaemonError as e:
+            print(json.dumps({"cmd": cmd, "ok": False, "error": str(e),
+                              "exit": EXIT_PROTOCOL}))
+            return EXIT_PROTOCOL
+        print(json.dumps({"cmd": cmd, "ok": True, "result": rec}))
+        return EXIT_OK
+    if cmd == "status":
+        st = status()
+        print(json.dumps({"cmd": cmd, "ok": True, "result": st}))
+        return EXIT_OK
+    # down
+    try:
+        rec = stop()
+    except DaemonError as e:
+        print(json.dumps({"cmd": cmd, "ok": False, "error": str(e),
+                          "exit": EXIT_PROTOCOL}))
+        return EXIT_PROTOCOL
+    print(json.dumps({"cmd": cmd, "ok": True, "result": rec}))
+    return EXIT_OK
 
 
 # -- command dispatch ------------------------------------------------------------

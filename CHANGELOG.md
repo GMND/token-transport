@@ -17,6 +17,33 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **`ottp up` — the local hub daemon** (`proto/daemon.py` + `proto/identity.py`
+  + the `up`/`status`/`down` CLI subcommands; owner directive OD-ALLINONE-01,
+  #38 comment 7820652742, item 2.2 — the all-in-one local node). One command
+  brings a persistent hub up on 127.0.0.1 (default port 8765, auto-increment
+  on port conflict, `0` = OS-assigned), detached from the launching shell
+  (POSIX `start_new_session`; Windows `CREATE_NEW_PROCESS_GROUP`). State
+  lives in the user state dir (`OTTP_STATE_DIR` override): a lock/status file
+  (`ottp-daemon.json`: pid/host/port/log/started_at), a JSONL log
+  (`ottp-daemon.log`), the persistent node identity (`ottp-node.json` —
+  generated on first run, reused by every later start) and the daemon's
+  Ed25519 registration key (`ottp-daemon.key`, owner-only; the daemon
+  registers with a REAL key so the strict gates stay intact and the census
+  lists the node). The forum process gained an opt-in daemon hook (config
+  keys `daemon_lock` / `daemon_node` / `daemon_log` / `daemon_port` /
+  `daemon_key`): it writes the lock once listening, points ttlog at the log
+  file, and joins the persistent identity — the plain forum path is
+  unchanged (no keys, no hook). `ottp status` reports the daemon (JSON);
+  `ottp down` stops it (the spool survives; drain-after-restart is pinned by
+  behavior tests). Guardrail 7: the daemon binds 127.0.0.1 by default;
+  `--host` is the explicit conscious choice. Wire format unchanged
+  (`PROTOCOL` stays 1). Tests: 16 new behavior tests
+  (`test/test_daemon.py` — lifecycle, port conflict auto-increment, lock
+  + stale-lock recovery, JSONL log, identity persistence across restarts,
+  detachment from the parent, spool durability across a hub restart, CLI
+  output contract, forum-hook config schema); the suite grew to
+  **362 tests + 33 subtests** (verified with `pytest --collect-only`).
+
 - **The registry baseline ships INSIDE the package** (`proto/_bundled/` +
   `proto/bundled.py`; owner directive OD-ALLINONE-01, #38 comment 7820652742,
   item 2.1 — alpha.5 is the all-in-one local node, so one install command must

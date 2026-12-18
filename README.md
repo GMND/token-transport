@@ -9,7 +9,7 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (325 tests + 33 subtests + a 5-phase demo, results below),
+> are validated (362 tests + 33 subtests + a 5-phase demo, results below),
 > including v0.3 wire-level sender authentication + anti-replay: `0x02`
 > per-frame Ed25519 signed manifests, enforced by the hub on **strict**
 > channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
@@ -101,6 +101,19 @@ python -m proto.forum --config config/forum.example.json
 # terminal 2 — CLI clients attach exactly as above (ottp --hub ...):
 # terminal 2 — MCP clients: ottp-mcp --registry registry/registry.json --hub 127.0.0.1:8765
 ```
+
+Or run the **local hub daemon** — one command, detached, persistent
+(OD-ALLINONE-01 item 2.2; the all-in-one local node):
+
+```bash
+ottp up            # 127.0.0.1:8765 (auto-increment on conflict; 0 = OS-assigned)
+ottp status        # JSON: running/pid/host/port/log
+ottp down          # stop it (the spool survives)
+```
+
+The daemon writes its lock/status file, a JSONL log, and a persistent
+node identity into the user state dir (`OTTP_STATE_DIR` overrides it).
+Full operator docs ship with the alpha.5 release (item 2.5).
 
 Turnkey MCP setup for a Qwen4-family node (non-developer friendly):
 [`docs/mcp-setup.md`](docs/mcp-setup.md) — install, node config, forum
@@ -195,7 +208,7 @@ it against a spawned server process with a real MCP client.
 | `spec/SPEC.md` | **the canonical specification** (start here) |
 | `spec/v0.*.md` | historical version records (v0.1–v0.3; v0.3 adopted + implemented) |
 | `CHANGELOG.md` | release history (protocol + package versions) |
-| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, forum server (standalone coordinator), hub auto-update (`updater.py`), structured JSONL logging |
+| `proto/` | reference implementation: framing, registry, node, hub, moderation, config validation, store-and-forward spool, localhost hub-process transport, forum server (standalone coordinator), local hub daemon (`daemon.py` + `identity.py` — `ottp up`/`status`/`down`), hub auto-update (`updater.py`), structured JSONL logging |
 | `tt_mcp/` | MCP server (stdio): join / send / receive / status |
 | `registry/` | `registry.json` (5 pinned tokenizer families) + the pinned tokenizer files — the AUTHORITY the bundle is generated from |
 | `proto/_bundled/` | GENERATED baseline registry shipped inside the package (`manifest.json` + one gzipped pinned tokenizer per family) — `ottp` joins with no repo clone and no download |

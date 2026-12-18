@@ -105,12 +105,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 from .bundled import resolve_registry_path
 from .hub import Hub
+from .identity import load_or_create_identity, register_identity
 from .registry import Registry
 from .transport import HubServer, TransportError, log_event
 
@@ -122,6 +124,23 @@ FORUM_KEYS = ("public", "host", "port", "registry", "spool_dir",
               "default_mode", "legacy_channels", "strict_channels",
               "auto_update", "auto_update_repo", "auto_update_state_dir",
               "auto_update_allow_missing_pins")
+
+#: The daemon hook keys (OD-ALLINONE-01 item 2.2) — OPTIONAL, closed set.
+#: ``daemon_lock``: the lock/status file ``ottp up`` writes for this
+#: process (pid/host/port/log/config/started_at/protocol); the forum
+#: writes it once listening and removes it on clean shutdown. A stale
+#: lock is the crash-recovery path (pid dead -> next ``ottp up`` wins).
+#: ``daemon_node``: the persistent node identity (proto.config schema)
+#: the daemon joins with on first run (the hub census then lists it).
+#: ``daemon_log``: informational only — the launcher configures ttlog.
+#: ``daemon_port``: the port the launcher requested (0 = OS-assigned);
+#: the lock record carries the port the process actually bound.
+#: ``daemon_key``: the daemon's registration key hex (proto.identity
+#: generates it once, owner-only); the daemon's own hub registration
+#: uses it so the strict gates stay intact and the census lists the
+#: node. It never rides the wire (registration is hub-local state).
+DAEMON_KEYS = ("daemon_lock", "daemon_node", "daemon_log", "daemon_port",
+               "daemon_key")
 
 #: Node-id shape: letters/digits/underscore/hyphen/dot, 1-64 chars.
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -151,7 +170,7 @@ def load_forum_config(path) -> dict:
         raise ForumError(f"forum config {p} is not valid JSON: {e}") from e
     if not isinstance(data, dict):
         raise ForumError("forum config top level must be a JSON object")
-    unknown = sorted(set(data) - set(FORUM_KEYS))
+    unknown = sorted(set(data) - set(FORUM_KEYS) - set(DAEMON_KEYS))
     if unknown:
         raise ForumError(
             f"unknown forum config key(s): {', '.join(unknown)} "
@@ -226,13 +245,43 @@ def load_forum_config(path) -> dict:
         raise ForumError(
             "forum config 'auto_update_allow_missing_pins' must be a boolean")
 
+    # -- daemon hook keys (item 2.2; all optional) ------------------------
+    daemon_lock = data.get("daemon_lock")
+    if daemon_lock is not None and (not isinstance(daemon_lock, str)
+                                    or not daemon_lock):
+        raise ForumError("forum config 'daemon_lock' must be a non-empty "
+                         "string or null")
+    daemon_node = data.get("daemon_node")
+    if daemon_node is not None and (not isinstance(daemon_node, str)
+                                    or not daemon_node):
+        raise ForumError("forum config 'daemon_node' must be a non-empty "
+                         "string or null")
+    daemon_log = data.get("daemon_log")
+    if daemon_log is not None and (not isinstance(daemon_log, str)
+                                   or not daemon_log):
+        raise ForumError("forum config 'daemon_log' must be a non-empty "
+                         "string or null")
+    daemon_port = data.get("daemon_port", 0)
+    if not isinstance(daemon_port, int) or isinstance(daemon_port, bool):
+        raise ForumError("forum config 'daemon_port' must be an integer")
+    if not (0 <= daemon_port <= 65535):
+        raise ForumError("forum config 'daemon_port' must be 0-65535")
+    daemon_key = data.get("daemon_key")
+    if daemon_key is not None and (not isinstance(daemon_key, str)
+                                   or not daemon_key):
+        raise ForumError("forum config 'daemon_key' must be a non-empty "
+                         "string or null")
+
     cfg = {"host": host, "port": port, "public": public,
            "default_mode": default_mode, "registry": registry,
            "spool_dir": spool_dir, "legacy_channels": legacy_channels,
            "strict_channels": strict_channels,
            "auto_update": auto_update, "auto_update_repo": auto_update_repo,
            "auto_update_state_dir": auto_update_state_dir,
-           "auto_update_allow_missing_pins": auto_update_allow_missing_pins}
+           "auto_update_allow_missing_pins": auto_update_allow_missing_pins,
+           "daemon_lock": daemon_lock, "daemon_node": daemon_node,
+           "daemon_log": daemon_log, "daemon_port": daemon_port,
+           "daemon_key": daemon_key}
     log_event("forum.config_loaded", path=str(p), host=host, port=port,
               public=public, default_mode=default_mode,
               registry=registry, spool_dir=spool_dir,
@@ -434,13 +483,88 @@ def main(argv=None) -> int:
         server = ForumServer(cfg).start()
     except (ForumError, TransportError, OSError) as e:
         raise SystemExit(f"forum startup failed: {e}")
+    # Daemon hook (OD-ALLINONE-01 item 2.2): when the config names a lock
+    # file, this process IS an `ottp up` daemon — write the lock once
+    # listening and join the persistent node identity (first run).
+    daemon_lock = cfg.get("daemon_lock")
+    if daemon_lock:
+        # The daemon child points ttlog at the log file FIRST, so every
+        # daemon event (identity join, lock write, forum lifecycle) lands
+        # in the operator-visible log — not in a DEVNULL'd stderr.
+        daemon_log = cfg.get("daemon_log")
+        if daemon_log:
+            from . import ttlog as _ttlog
+            _ttlog.configure("INFO", str(daemon_log))
+        _daemon_lock_write(daemon_lock, cfg, server)
+        daemon_node = cfg.get("daemon_node")
+        if daemon_node:
+            _daemon_join_node(daemon_node, server, cfg)
     try:
         server.wait()
     except KeyboardInterrupt:
         pass
     finally:
         server.stop()
+        if daemon_lock:
+            _daemon_lock_remove(daemon_lock)
     return 0
+
+
+def _daemon_lock_write(lock_path, cfg: dict, server) -> None:
+    """Write the daemon lock/status record (the `ottp up` status surface).
+
+    Best effort: a lock-write failure must never take down a listening
+    forum — the launcher's own start-timeout is the failure path.
+    """
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    rec = {"pid": os.getpid(),
+           "host": cfg["host"], "port": server.port,
+           "log": cfg.get("daemon_log"),
+           "started_at": datetime.now(timezone.utc).isoformat(
+               timespec="seconds"),
+           "protocol": 1,
+           "lock": str(lock_path)}
+    try:
+        p = Path(lock_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+        log_event("daemon.lock_written", pid=rec["pid"], host=rec["host"],
+                  port=rec["port"])
+    except OSError as e:  # pragma: no cover - best effort
+        log_event("daemon.lock_write_failed", level="WARNING",
+                  error=str(e))
+
+
+def _daemon_join_node(node_cfg_path, server, cfg: dict) -> None:
+    """Join the hub with the persistent node identity (daemon hook).
+
+    First run: the identity is created in the node config (item 2.2
+    clause 4) and registered on the hub — the census then lists it.
+    Every later start reuses the same identity. Best effort: a failed
+    join is logged, never fatal — the daemon still serves (a client
+    may re-register the node later).
+    """
+    try:
+        ident = load_or_create_identity(node_cfg_path)
+        key_hex = cfg.get("daemon_key") or ""
+        register_identity(ident, server.hub, key_hex)
+        log_event("daemon.identity_joined", node_id=ident["node_id"],
+                  family=ident["family"])
+    except Exception as e:  # noqa: BLE001 - daemon must never die on this
+        log_event("daemon.identity_join_failed", level="WARNING",
+                  error=f"{type(e).__name__}: {e}")
+
+
+def _daemon_lock_remove(lock_path) -> None:
+    """Remove the daemon lock file on clean shutdown (idempotent)."""
+    try:
+        Path(lock_path).unlink()
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
