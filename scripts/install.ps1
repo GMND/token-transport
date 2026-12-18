@@ -99,7 +99,25 @@ if ($pinPath) {
         Write-Error "ottp: no pin line for '$leaf' in $pinPath - refusing to install an unverified artifact."
         exit 2
     }
-    $actual = (Get-FileHash -LiteralPath $wheelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    # SHA-256 of the wheel: Get-FileHash when the platform offers it
+    # (PowerShell 4+), else the .NET SHA256 class (PS 2.0+ — the CI
+    # Windows job's PowerShell predates Get-FileHash).
+    $actual = ""
+    if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
+        $actual = (Get-FileHash -LiteralPath $wheelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    } else {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $stream = [System.IO.File]::OpenRead($wheelPath)
+            try {
+                $actual = ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace "-", "").ToLowerInvariant()
+            } finally {
+                $stream.Close()
+            }
+        } finally {
+            $sha.Dispose()
+        }
+    }
     if ($actual -ne $expected.ToLowerInvariant()) {
         Write-Error "ottp: SHA-256 MISMATCH for $leaf`n  expected: $expected`n  actual:   $actual`nCorrupt or tampered wheel - NOT installing. Re-download the release assets."
         exit 2
