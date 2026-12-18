@@ -175,6 +175,15 @@ Hub auto-update (issue #4; 7763417532): the forum keeps itself current —
 SHA-256 verify before apply, graceful restart, rollback; config key
 `auto_update`.
 
+Federation design + multi-node readiness (alpha.7; OD-CONT #38/7848147898
+item 3; tracker #17) — DESIGN DOCUMENTS, no relay implementation (that is
+alpha.8, opt-in): [`docs/relay-design.md`](docs/relay-design.md) —
+cross-hop trust, replay protection, pin distribution, cursor federation;
+[`docs/protocol-versioning.md`](docs/protocol-versioning.md) — the v2
+migration plan (the wire format stays UNCHANGED); and
+[`docs/second-node-guide.md`](docs/second-node-guide.md) — put a second
+machine/VM on one forum (two-node shapes + cross-machine census verification).
+
 Run the MCP server (any MCP client can drive the transport):
 
 ```bash
@@ -267,6 +276,9 @@ it against a spawned server process with a real MCP client.
 | `config/forum.example.json` | the forum server config (host/port/public/registry/spool/modes) |
 | `docs/mcp-setup.md` | turnkey MCP setup for a Qwen4-family node (non-developer friendly) |
 | `docs/release-instructions.md` | exhaustive release-page instructions (7763076144 item 1) — hub + MCP + verification + troubleshooting + updating |
+| `docs/relay-design.md` | cross-hop federation DESIGN (alpha.7; trust/replay/pins/cursors — no relay code; alpha.8 prototype plan) |
+| `docs/protocol-versioning.md` | the protocol v2 migration PLAN (alpha.7; wire format unchanged) |
+| `docs/second-node-guide.md` | second-node dogfood guide — a second machine/VM on one forum + census verification |
 
 ## Registry (tokenizer families)
 
