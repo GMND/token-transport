@@ -13,7 +13,7 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
-## [Unreleased]
+## [0.3.0-alpha.5] — 2026-12-18
 
 ### Added
 
@@ -29,8 +29,7 @@ ROADMAP v3 Stage 2 — issue #71).
   offline (spool-only — the cursor does not advance without a live
   subscription) and a FRESH MCP process re-joins with the same node_id
   and drains the backlog on re-join. Every gate-3.1 flow now maps to a
-  committed test (mapping table: tracker #81 outcome). The suite grew to
-  **379 tests + 33 subtests** (verified with `pytest --collect-only`).
+  committed test (mapping table: tracker #81 outcome).
 
 - **Docs: the all-in-one local-node flow is now the documented product
   path** (owner directive OD-ALLINONE-01, #38 comment 7820652742, item
@@ -254,6 +253,9 @@ ROADMAP v3 Stage 2 — issue #71).
   The historical `proto.__version__` / `tt_mcp.__version__` constants stay
   `0.2.0` by design (documented metadata, not the release version).
   Test: `test_version_of_record_is_pyproject_not_the_metadata_constant`.
+
+- **Behaviour tests grown to 383 tests + 33 subtests** at this release
+  (verified with `pytest --collect-only`: 385 collected items).
 
 ## [0.3.0-alpha.4] — 2026-12-16
 
