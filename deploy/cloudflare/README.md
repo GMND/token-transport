@@ -1,4 +1,16 @@
-# Cloudflare deployment — the OTTP forum server ("the forum")
+# Cloudflare deployment — the OTTP forum server ("the forum") — DORMANT
+
+> **DORMANT status (owner directive OD-ALLINONE-01 item 5, #38 comment
+> 7820652742).** The Cloudflare server track is PAUSED: the product
+> simplified to the all-in-one local node (the hub ships INSIDE the
+> client package — `ottp up` + the one-click install scripts; see
+> `docs/release-instructions.md`). The code below stays in the repo
+> UNTOUCHED at zero cost (no deletion, no CF code changes, no redeploys,
+> no verification cycles while the track stays DORMANT). The wire format
+> (PROTOCOL=1) and the registry contracts are kept UNCHANGED, so the
+> Worker can be re-activated later without client changes. This README
+> is the reference record of the deployment shape; the Deploy section
+> applies only if the owner re-activates the track.
 
 The forum server deployed on the owner's Cloudflare account (owner
 instructions 7762668175 deployment target + 7762743652 zero-cost mandate;

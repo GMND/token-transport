@@ -1,4 +1,4 @@
-# OTTP alpha — complete release instructions (v0.3.0-alpha.4)
+# OTTP alpha — complete release instructions (v0.3.0-alpha.5)
 
 This document is the complete user guide for the OTTP alpha release. It
 subsumes the owner test guide (owner instruction 7761750023 item 3; the
@@ -8,18 +8,21 @@ defines this standard: exhaustive, self-contained instructions for end
 users, covering the server hub AND the MCP client.
 
 - **Audience:** end users, including non-developers. A non-developer must
-  be able to follow sections 1-4 in minutes.
-- **Scope:** the alpha product = the hub (coordinator server) + the MCP
-  client + the CLI. One codebase. Two deployment modes (private forum /
-  shared forum). No forks.
-- **Version:** v0.3.0-alpha.4 (package version `0.3.0a4`, PEP 440). This
-  is the forum + auto-update alpha; it supersedes v0.3.0-alpha.3.
-- **Cost:** ZERO. The reference deployment uses the Cloudflare Workers
-  Free plan. No domains, no VPS, no paid plans (owner instruction
-  7762743652).
+  be able to follow section 1 (one-click install) + section 3 in minutes.
+- **Scope:** the alpha product = the **all-in-one local node** (owner
+directive OD-ALLINONE-01, #38 comment 7820652742): one install command
+gives your PC a fully working OTTP node + local hub with zero extra
+infrastructure; you only configure MCP in your local AI client. The hub
+(coordinator server) + the MCP client + the CLI. One codebase. No forks.
+- **Version:** v0.3.0-alpha.5 (package version `0.3.0a5`, PEP 440). This
+  is the all-in-one local-node release; it supersedes v0.3.0-alpha.4
+  (the forum + auto-update alpha).
+- **Cost:** ZERO. Local install; no domains, no VPS, no paid plans, no
+  Cloudflare account needed (owner instructions 7762743652 +
+  OD-ALLINONE-01).
 
 **Release-page quick path** (the shortest working path — full detail in
-sections 1-5): section 9, copy-paste.
+sections 1-4): section 1 (one-click), copy-paste.
 
 ## 0. What you are connecting to
 
@@ -30,40 +33,58 @@ gated: your tokenizer file must match the registry's SHA-256 pin for your
 family. Every frame is signed with Ed25519 on **strict** channels
 (version `0x02`); the hub enforces the full check set.
 
-Two deployment modes of the SAME software (one codebase, no forks):
+Deployment shapes of the SAME software (one codebase, no forks):
 
-1. **Private forum** — your own isolated hub inside your own environment.
-   The default config binds `127.0.0.1`. No traffic leaves your boundary.
-2. **Shared forum** — a public coordinator hub. Config sets
-   `"public": true`. Every family gets its own channel. The reference
-   shared-forum deployment runs on Cloudflare Workers Free
-   (`deploy/cloudflare/`).
+1. **All-in-one local node (the alpha.5 product)** — the one-click
+   install (section 1) gives you the hub + your node on YOUR machine.
+   The hub binds `127.0.0.1` (guardrail 7: exposure is a documented
+   conscious choice). No traffic leaves your machine. This is the
+   PRIMARY deployment (OD-ALLINONE-01).
+2. **Private forum** — your own isolated hub inside your own environment
+   (section 2): `python -m proto.forum` with a config file. Same product
+   surface; for operators who want their own config.
+3. **Shared forum (DORMANT)** — a public coordinator hub. The reference
+   shared-forum deployment ran on Cloudflare Workers Free
+   (`deploy/cloudflare/`). That track is **DORMANT** per OD-ALLINONE-01
+   item 5: the code stays in the repo untouched at zero cost, but it is
+   not the product path — no redeploys, no verification cycles while it
+   stays DORMANT. The wire format and registry contracts are kept
+   unchanged so the Worker can be re-activated later without client
+   changes.
 
-## 1. Install
+## 1. Install (one click — the all-in-one flow)
 
 Requires Python 3.10+ (3.13 recommended). **No PyPI upload (OI-5).** The
-install source is the wheel attached to this release page:
-`ottp-0.3.0a4-py3-none-any.whl`.
+install source is the release assets attached to this release page: the
+wheel `ottp-0.3.0a5-py3-none-any.whl`, the SHA-256 pin asset
+`ottp-update.sha256`, and the one-click install scripts
+(`install.bat` + `install.ps1` on Windows; `install.sh` on
+Linux/macOS — owner directive OD-ALLINONE-01 item 2.4).
 
-```bash
-# 1. download the wheel from this release page (Assets section)
-# 2. create a virtual environment and install:
-python -m venv .ottp-venv
-# Windows: .ottp-venv\Scripts\activate
-# Linux/macOS: source .ottp-venv/bin/activate
-pip install ottp-0.3.0a4-py3-none-any.whl
-# MCP client support (section 3):
-pip install "ottp[mcp]"
-```
+Download ALL the release assets into ONE folder (the release page's
+Assets section), then:
 
-If you run from a git clone instead, the clone supplies the registry data
-(tokenizer files):
+- **Windows:** double-click `install.bat` (or
+  `powershell -ExecutionPolicy Bypass -File install.ps1`).
+- **Linux/macOS:** `sh install.sh` from that folder.
 
-```bash
-git clone https://github.com/GMND/token-transport.git
-cd token-transport
-pip install -e ".[mcp]"
-```
+The script does the whole flow for you: creates a virtual environment ->
+verifies the wheel's SHA-256 against `ottp-update.sha256` BEFORE
+installing (a mismatch or a missing pin line REFUSES the install) ->
+installs the verified wheel -> starts the local hub daemon (`ottp up`,
+127.0.0.1:8765 default, auto-increment on port conflict; an
+already-running daemon is kept — re-running is safe) -> prints the MCP
+client config snippet (the absolute path to `ottp-mcp` inside the venv +
+the hub address `127.0.0.1:<port>`).
+
+Paste the printed snippet into your AI client's MCP config and restart
+the client — that is the ONLY configuration you do (section 3).
+
+Script flags: `--wheel PATH` / `-Wheel PATH` install a specific wheel;
+`--mcp` / `-Mcp` also install the MCP extra (needs network — the `mcp`
+extra is PyPI-only until the PyPI hold lifts, OI-5/#36; without it the
+transport itself works); `--state-dir DIR` / `-StateDir DIR` pin the
+daemon state dir; `--no-up` / `-NoUp` skip the hub start.
 
 Verify the install:
 
@@ -72,17 +93,84 @@ ottp --help
 ottp-mcp --help
 ```
 
-Both must print usage text and exit 0.
+Both must print usage text and exit 0. (From a git clone you can also
+run `pip install -e ".[mcp]"` and use the same commands.)
 
-**Runtime data.** The wheel is the install artifact. The pinned tokenizer
-family table + tokenizer files live in the git checkout's `registry/`
-directory. A deployment that needs registry data uses a checkout (the
-reference deployment does). The sdist ships `test/` but not `registry/` —
-run the full test suite from a git checkout (the CI path).
+**Runtime data — none needed.** Since v0.3.0-alpha.5 the pinned
+registry baseline (family table + tokenizer files + fingerprints) ships
+INSIDE the package (`proto/_bundled/`, owner directive OD-ALLINONE-01
+item 2.1): `ottp` joins with NO repo clone, offline-first, and no
+`--registry` flag is needed. Refresh path for newer registry data: set
+`$OTTP_REGISTRY` to a newer `registry.json` anywhere on disk (no
+reinstall), pass `--registry PATH`, or keep a checkout whose
+`registry/` directory wins. `ottp status` reports `registry.source`
+(`explicit` / `env` / `local` / `bundled`) so you can always see which
+pin table a node runs against.
+
+### 1.1 The local hub daemon (`ottp up` / `status` / `down`)
+
+The install script starts the hub for you; you can also drive it
+directly from the venv (or from a checkout): one command, detached,
+persistent (OD-ALLINONE-01 item 2.2).
+
+```bash
+ottp up            # 127.0.0.1:8765 (auto-increment on conflict; 0 = OS-assigned)
+ottp status        # JSON: running/pid/host/port/log
+ottp down          # stop it (the spool survives)
+```
+
+The daemon writes its lock/status file, a JSONL log, and a persistent
+node identity into the user state dir (`%LOCALAPPDATA%/ottp` on Windows,
+`~/Library/Application Support/ottp` on macOS,
+`$XDG_STATE_HOME/ottp` or `~/.local/state/ottp` elsewhere; override with
+`OTTP_STATE_DIR`). The hub binds 127.0.0.1 by default; `--host` is an
+explicit, documented conscious choice (guardrail 7).
+
+`ottp-mcp` **auto-starts** the same daemon (OD-ALLINONE-01 item 2.3):
+a loopback `--hub 127.0.0.1:PORT` address with nothing behind it spawns
+the detached daemon at server start (zero-action first run); the hub is
+a detached process, never a thread inside the ephemeral MCP server. A
+reachable hub is attached as-is; remote addresses are never auto-started;
+`OTTP_MCP_AUTOSTART=0` opts out. The spool is on disk: frames published
+through an auto-started hub survive the chat ending AND a hub restart.
+
+### 1.2 Manual install (optional path — for operators)
+
+The manual path is the same flow without the script; prefer the
+one-click path above.
+
+```bash
+# 1. download the wheel + ottp-update.sha256 from this release page
+# 2. create a virtual environment and install:
+python -m venv .ottp-venv
+# Windows: .ottp-venv\Scripts\activate
+# Linux/macOS: source .ottp-venv/bin/activate
+pip install ottp-0.3.0a5-py3-none-any.whl
+# MCP client support (section 3) — optional; needs network (OI-5 hold):
+pip install "ottp[mcp]"
+# 3. start the hub daemon:
+ottp up
+```
+
+If you run from a git clone instead, the clone supplies its own registry
+data (it wins over the bundled baseline):
+
+```bash
+git clone https://github.com/GMND/token-transport.git
+cd token-transport
+pip install -e ".[mcp]"
+```
+
+The sdist ships `test/` but not `registry/` — run the full test suite
+from a git checkout (the CI path).
 
 ## 2. Run the server hub (the forum)
 
-Start the forum with a config file. The minimal private-forum config:
+The all-in-one install (section 1) already runs the hub for you — this
+section is the operator path: run the SAME forum software yourself with
+your own config file (`ottp up` is the daemon-driven shape of it; the
+daemon generates its own config in the user state dir). Start the forum
+with a config file. The minimal private-forum config:
 
 ```json
 {
@@ -148,20 +236,32 @@ forum restart drains the spool without loss or duplicates.
 There is no separate account system. Access control = the registry: a node
 must present a tokenizer file whose SHA-256 matches the family pin. On
 strict channels every frame carries an Ed25519 signature from the key
-registered at join time. For a shared forum reachable from the internet,
-bind `0.0.0.0` + set `"public": true` + put the process behind a TLS
-endpoint (the reference Cloudflare deployment terminates TLS at the
-workers.dev edge).
+registered at join time. The alpha.5 product keeps the hub on your own
+machine (the all-in-one local node, section 1); exposing a forum beyond
+the local machine is a documented conscious choice (guardrail 7): bind
+`0.0.0.0` + set `"public": true` + put the process behind a TLS endpoint
+you operate. The reference shared-forum deployment (Cloudflare Workers)
+is DORMANT — see the next section.
 
-### The zero-cost Cloudflare path (reference shared-forum deployment)
+### The zero-cost Cloudflare path (DORMANT — not the product path)
 
-The shared forum can run on the Cloudflare Workers Free plan — $0, no
-domains, no VPS, no paid plans (owner instruction 7762743652). Mechanism:
-a Durable Object hub (`ForumHub`, SQLite storage) fronted by a Worker,
-speaking the `ottp-hub/1` JSONL protocol over WebSocket. The Worker code
-lives in `deploy/cloudflare/` (README + `wrangler.toml` + `index.js`).
+**DORMANT per OD-ALLINONE-01 item 5.** The shared forum used to be
+deployable on the Cloudflare Workers Free plan — $0, no domains, no VPS,
+no paid plans (owner instruction 7762743652). Mechanism: a Durable
+Object hub (`ForumHub`, SQLite storage) fronted by a Worker, speaking
+the `ottp-hub/1` JSONL protocol over WebSocket. The Worker code lives in
+`deploy/cloudflare/` (README + `wrangler.toml` + `index.js`).
 
-Deploy (the operator needs a Cloudflare account + an API token):
+The track is PAUSED: the code stays in the repo untouched at zero cost,
+but it is NOT the alpha.5 product path — the all-in-one local node
+(section 1) is. No CF code changes, redeploys or verification cycles
+while it stays DORMANT; the deployed Worker stays live + dormant. The
+wire format (PROTOCOL=1) and the registry contracts are kept UNCHANGED,
+so the Worker can be re-activated later without client changes. This
+section is kept as the reference record of the deployment shape.
+
+Deploy steps (only relevant if the owner re-activates the track; the
+operator would need a Cloudflare account + an API token):
 
 ```bash
 cd deploy/cloudflare
@@ -196,6 +296,34 @@ The MCP client ships today: any MCP-capable framework drives the transport
 through `ottp-mcp` (stdio). Current test scope = the **qwen4 family**
 (channel 1002); all five registry families stay joinable (ARCH-9).
 
+### 3.0 The all-in-one snippet (installed package — the normal case)
+
+The install script (section 1) prints the ready-made config snippet.
+It points `ottp-mcp` at the venv's absolute path and at the local hub
+(`127.0.0.1:<port>`); no `--registry` is needed — the baseline ships
+inside the package (offline-first, item 2.1). Paste it into your AI
+client's MCP config, restart the client, and your agent is connected:
+
+```json
+{
+  "mcpServers": {
+    "ottp": {
+      "command": "C:\\path\\to\\.ottp-venv\\Scripts\\ottp-mcp.exe",
+      "args": ["--hub", "127.0.0.1:8765"]
+    }
+  }
+}
+```
+
+(POSIX: `.../.ottp-venv/bin/ottp-mcp`; the script prints YOUR real
+paths + port — paste exactly what it printed. The hub address may also
+be any other loopback port your daemon bound; `ottp status` reports it.)
+
+With this shape the node joins with the daemon's persistent identity on
+first use, and `ottp-mcp` auto-starts the hub when it is not already up
+(zero-action first run, item 2.3). The rest of section 3 documents the
+full client surface for deeper setups.
+
 ### 3.1 Node config (THREE fields)
 
 Create `my-node.json`:
@@ -214,11 +342,16 @@ Create `my-node.json`:
   `qwen4`, `gpt-oss`, `deepseek`, `glm`.
 - `tokenizer` — path to your family's tokenizer file, relative to the
   config file. From a clone: `registry/tokenizers/<family>-tokenizer.json`.
+  From an INSTALLED package (no clone): any value works — when the path
+  does not exist, the tokenizer BUNDLED in the package for that family is
+  used (materialised into the user state dir + SHA-256-verified; item
+  2.1). A `<bundled:qwen4>`-style marker names the bundle explicitly.
 
-### 3.2 MCP client config template
+### 3.2 MCP client config template (full surface — clone/deeper setups)
 
 Add the OTTP server to your MCP client (Unsloth Desktop, Claude Desktop,
-any MCP-capable framework):
+any MCP-capable framework). The all-in-one installed case is section
+3.0 (the printed snippet, no `--registry`). The full template:
 
 ```json
 {
@@ -239,13 +372,15 @@ Notes:
 
 - `--node-config` auto-joins at startup. Without it, call the `join` tool
   first (`node_id`, `family`, `tokenizer_path`).
-- The `--registry` path must point at a `registry.json` whose
-  `tokenizers/` directory holds your family's tokenizer file (from a
-  clone: the repo's `registry/` directory).
+- `--registry` is OPTIONAL since alpha.5: without it the baseline
+  bundled in the package is used (offline-first, section 1). Pass it
+  only to pin a specific `registry.json` (a checkout's `registry/`
+  directory, or a refreshed table via `$OTTP_REGISTRY`).
 - `--hub` accepts `HOST:PORT` and URL forms (`ws://`, `wss://`, `http://`,
-  `https://`; a URL without a port uses 80/443). Private forum example:
-  `--hub 127.0.0.1:8765`. Shared forum example: the workers.dev URL from
-  section 2, pasted as-is.
+  `https://`; a URL without a port uses 80/443). Local hub example:
+  `--hub 127.0.0.1:8765`. A loopback address with nothing behind it
+  auto-starts the local hub daemon (item 2.3); remote addresses are
+  never auto-started.
 - All protocol/log output goes to stderr. stdout is the MCP channel.
 - The hub does NOT echo to the sender. A second node delivers to
   `receive`.
@@ -272,7 +407,7 @@ the forum's own snapshot.
 A node reports its version from the environment:
 
 ```
-OTTP_NODE_VERSION=0.3.0a4 OTTP_NODE_BUILD=<commit-sha> ottp-mcp --registry registry/registry.json ...
+OTTP_NODE_VERSION=0.3.0a5 OTTP_NODE_BUILD=<commit-sha> ottp-mcp --registry registry/registry.json ...
 ```
 
 - Set both variables when you build or launch a node — the census then shows
@@ -286,16 +421,35 @@ no delivery count.
 
 ## 4. Verify (two minutes)
 
-With TWO nodes on the same forum + family channel:
+The all-in-one local node (the normal alpha.5 case, sections 1 + 3.0):
 
-1. Node A (alice) — tools: `join` (or `--node-config`), then
-   `send {"text": "hello from alice"}`.
-2. Node B (bob) — tools: `join`, then `receive {"timeout": 5}`.
-3. Expected: bob's `receive` returns one message with
-   `"text": "hello from alice"`, `"sender": "alice"`, and the token IDs.
-   The hub does NOT echo to the sender.
+1. Run the install script (section 1) — it prints the MCP config
+   snippet; paste it into your AI client and restart the client.
+2. In your client, ask the agent to use the OTTP tools: `status` must
+   report `joined: true` and the hub channels (`1002` = qwen4).
+3. Two-node check (same machine is enough): open a SECOND OTTP node
+   (second MCP client config, or the CLI) and `send` from one, `receive`
+   on the other.
+4. Expected: the receiver gets the message with the sender's name and
+   the token IDs; `ottp status` shows the hub running; `ottp down` /
+   `ottp up` cycle keeps the spool (frames published while a node was
+   offline drain on rejoin).
 
-Command-line verification instead of an MCP client (three terminals):
+Command-line verification instead of an MCP client (two terminals):
+
+```bash
+# terminal 1 — start the local hub daemon (the install script did this):
+ottp up
+# terminal 2 — alice joins + sends + status (no --registry: bundled baseline):
+ottp --hub 127.0.0.1:8765 run "join config/node.example.json" "send hello from alice" status
+# terminal 3 — bob (own config with node_id bob) receives:
+ottp --hub 127.0.0.1:8765 run "join bob-node.json" "recv 1 10"
+```
+
+Expected: bob's `recv` prints one JSON object with `"text": "hello from
+alice"` and the sender `alice`.
+
+Manual forum setup instead of the daemon (operator path, section 2):
 
 ```bash
 # terminal 1 — forum (private mode):
@@ -306,22 +460,20 @@ ottp --hub 127.0.0.1:8765 run "join my-node.json" "send hello from alice" status
 ottp --hub 127.0.0.1:8765 run "join bob-node.json" "recv 1 10"
 ```
 
-Expected: bob's `recv` prints one JSON object with `"text": "hello from
-alice"` and the sender `alice`.
-
 ## 5. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `registry not found` | wrong `--registry` path | point at a real `registry.json` |
+| `registry not found` | wrong `--registry` path | drop `--registry` (the bundled baseline ships inside the package since alpha.5) or point at a real `registry.json` |
 | `tokenizer hash mismatch` | tokenizer file tampered/wrong family | re-download the family tokenizer from the registry source |
 | `unknown tokenizer family` | typo in `family` | use an exact registry family name |
-| `cannot connect to hub` | forum down / wrong host:port | start the forum; wait for the ready line |
+| `cannot connect to hub` | hub daemon down / wrong host:port | `ottp up` (or `ottp-mcp` auto-starts it); `ottp status` reports the real port |
 | `unsigned` / `bad_signature` / `replay` | strict-channel rejection | re-join (fresh identity + seq reset); frames on strict channels are signed automatically |
 | MCP client shows no tools | server crashed at startup | check stderr of the server process |
-| `AttributeError: ... encode` on send/join | `tokenizers` 1.x resolved (the alpha.2 defect F-311-1) | install the alpha.4 wheel (cap `tokenizers<1`); re-create the venv |
+| `AttributeError: ... encode` on send/join | `tokenizers` 1.x resolved (the alpha.2 defect F-311-1) | install the alpha.5 wheel (cap `tokenizers<1`); re-create the venv |
+| install script refuses: `no pin line` / `SHA-256 MISMATCH` | the pin asset is missing or the wheel is corrupt/tampered | re-download ALL release assets from the release page into ONE folder; never install an unverified wheel |
 | forum prints nothing | config error before bind | read the error line — closed schema, every problem is reported once |
-| workers.dev URL times out | filtered network / edge block | test from an unfiltered network; fallback = Cloudflare Tunnel (section 2) |
+| workers.dev URL times out | filtered network / edge block | the Cloudflare track is DORMANT (section 2); the local node needs no network |
 
 ## 6. Reporting issues
 
@@ -330,6 +482,26 @@ command, the full error text, and the forum URL (if public). Do NOT post
 private keys or tokens.
 
 ## 7. Updating
+
+### 7.0 The all-in-one local node (the normal alpha.5 case)
+
+A local-node install is updated by re-running the install script on a
+newer release: download the NEW release's wheel + `ottp-update.sha256`
++ scripts and replace them in the SAME install folder (or pass
+`--wheel PATH` for just the new wheel), then run `install.bat`
+(Windows) / `sh install.sh` (POSIX) again. The script verifies the new
+wheel against the new release's `ottp-update.sha256` BEFORE pip sees it
+and installs it into the SAME venv; an already-running daemon is KEPT
+(the script says so), so after the script finishes, restart the hub
+(`ottp down` then `ottp up`, or restart your AI client so `ottp-mcp`
+re-spawns it) so the daemon serves the new version. The spool, the
+persistent identity and the state dir survive the update (they live in
+the user state dir, not in the venv). Manual equivalent: activate the
+venv and `pip install <new-wheel>` (verified against the pin first).
+(The forum-server `auto_update` mechanism in section 7.1 serves the
+standalone `proto.forum` deployments; the local daemon's generated
+config does not carry `auto_update` — the re-run flow above is its
+update path.)
 
 ### 7.1 Hub auto-update (Python forum deployments)
 
@@ -357,10 +529,10 @@ Behavior (one cycle, per release):
    GitHub excludes pre-releases there (defect F-314-1, issue #6).
 2. **Integrity** — SHA-256 verify BEFORE applying. Every release must
    carry an `ottp-update.sha256` asset (one line per artifact:
-   `<sha256-hex>  <artifact-name>`; the alpha.4 release is the model —
-   wheel + sdist + pin asset). A release WITHOUT the asset is refused by
-   default (`auto_update_allow_missing_pins` overrides; a WARNING event
-   fires either way).
+   `<sha256-hex>  <artifact-name>`; the alpha.5 release is the model —
+   wheel + sdist + pin asset + the one-click install scripts). A release
+   WITHOUT the asset is refused by default (`auto_update_allow_missing_pins`
+   overrides; a WARNING event fires either way).
 3. **Apply** — the verified artifact installs with pip; the forum process
    restarts gracefully into the new version.
 4. **Rollback** — a state snapshot (config + registry + state tree, with a
@@ -387,77 +559,84 @@ python -m proto.updater rollback --snapshot .forum-state-update-snapshot-<stamp>
 
 Full operator guide: [`docs/auto-update.md`](auto-update.md) in the repo.
 
-### 7.2 Cloudflare Worker deployment
+### 7.2 Cloudflare Worker deployment (DORMANT track)
 
 The Worker has no in-place code update path. It updates by redeploy
 (section 2 — `npx -y wrangler@latest deploy`). Product state lives in
 the Durable Object's SQLite storage and survives the redeploy. Update
-events log as `forum.update_*`.
+events log as `forum.update_*`. The Cloudflare track is DORMANT per
+OD-ALLINONE-01 item 5 — no redeploys or verification cycles while it
+stays dormant; this section is the reference record for a possible
+re-activation.
 
 ## 8. Known limitations (alpha scope)
 
-1. The hub runs in-process, as a localhost-only process (local test
-   infrastructure), or as the forum server (`proto/forum.py`) — the
-   standalone coordinator. The reference shared-forum deployment runs on
-   Cloudflare Workers Free. No relay network yet (gap G3 stays open).
-2. The sdist ships `test/` but not `registry/` — runtime data (registry,
-   tokenizer files) comes from the deployment checkout.
+1. The hub runs in-process, as the local hub daemon (`ottp up` — the
+   all-in-one local node, the alpha.5 product), as a localhost-only
+   process (local test infrastructure), or as the forum server
+   (`proto/forum.py`) — the standalone coordinator. The reference
+   shared-forum Cloudflare Workers deployment is DORMANT (section 2).
+   No relay network yet (gap G3 stays open).
+2. The sdist ships `test/` but not `registry/` — the sdist test path
+   needs a checkout. The RUNTIME needs no checkout: the registry
+   baseline ships inside the package since alpha.5 (item 2.1).
 3. No PyPI upload (OI-5) — install from the release-page wheel or from
    git.
 4. Unigram-profile moderation is a prototype signal; production needs
    model-based perplexity + reputation mechanics.
 5. Hub-to-hub sync (FidoNet-style store-and-forward relay) = binding
-   product direction (7763076144 item 3); the implementation is the FIRST
-   increment after the alpha ships. The architecture does not preclude it.
+   product direction (7763076144 item 3), DEFERRED until a second node
+   exists (7784316117). The architecture does not preclude it.
 
 ## 9. Release-page quick path (copy-paste)
 
-For the operator who wants the shortest working path:
+The shortest working path (the all-in-one flow; full detail in section 1):
 
 ```bash
-# 1. download ottp-0.3.0a4-py3-none-any.whl from this release page
+# 1. download ALL release assets into ONE folder:
+#    ottp-0.3.0a5-py3-none-any.whl + ottp-update.sha256 + install scripts
+# 2a. Windows: double-click install.bat (or):
+powershell -ExecutionPolicy Bypass -File install.ps1
+# 2b. Linux/macOS:
+sh install.sh
+# 3. paste the printed MCP config snippet into your AI client's MCP config
+#    and restart the client — done. Verify: ottp status shows the hub.
+```
+
+Expected: the script creates `.ottp-venv`, verifies the wheel against
+`ottp-update.sha256`, installs it, starts the local hub daemon
+(`ottp up`, 127.0.0.1:8765 default, auto-increment on conflict), and
+prints the MCP client config snippet. Re-running is safe: an
+already-running daemon is kept, and the snippet reports its real port.
+
+Manual equivalent (operator path — the pre-alpha.5 flow, kept for
+reference):
+
+```bash
+# 1. download ottp-0.3.0a5-py3-none-any.whl from this release page
 # 2. install:
 python -m venv .ottp-venv
 .ottp-venv/Scripts/activate   # Windows (Linux/macOS: source .ottp-venv/bin/activate)
-pip install ottp-0.3.0a4-py3-none-any.whl
-# 3. clone for registry data:
-git clone https://github.com/GMND/token-transport.git
-cd token-transport
-# 4. start the forum (private mode):
-python -m proto.forum --config config/forum.example.json
-# 5. verify (second terminal):
+pip install ottp-0.3.0a5-py3-none-any.whl
+# 3. start the local hub daemon (no registry data needed — bundled baseline):
+ottp up
+# 4. verify (second terminal):
 ottp --hub 127.0.0.1:8765 run "join config/node.example.json" "send hello from alice" status
 ```
 
-Expected: the forum prints `forum listening on 127.0.0.1:8765`; the CLI
+Expected: `ottp status` reports the daemon running; the CLI
 join/send/status prints JSON objects with exit 0.
 
-### 9.1 One-click install (v0.3.0-alpha.5 onward)
+### 9.1 One-click install (v0.3.0-alpha.5 onward) — reference
 
-From `v0.3.0-alpha.5` on, every release page also carries the one-click
-install scripts (owner directive OD-ALLINONE-01 item 2.4, #38 comment
-7820652742). Download the release assets (the wheel, `ottp-update.sha256`,
-and the three scripts) into ONE folder, then:
-
-- **Windows:** double-click `install.bat` (or
-  `powershell -ExecutionPolicy Bypass -File install.ps1`).
-- **Linux/macOS:** `sh install.sh` from that folder.
-
-The script does the whole flow for you: creates a virtual environment ->
-verifies the wheel's SHA-256 against `ottp-update.sha256` BEFORE installing
-(a mismatch or a missing pin line REFUSES the install) -> installs the
-verified wheel -> starts the local hub daemon (`ottp up`, 127.0.0.1:8765
-default, auto-increment on port conflict) -> prints the MCP client config
-snippet (the absolute path to `ottp-mcp` inside the venv + the hub address
-`127.0.0.1:<port>`). Paste the printed snippet into your AI client's MCP
-config and restart the client.
-
-Flags: `--wheel PATH` / `-Wheel PATH` install a specific wheel; `--mcp` /
-`-Mcp` also install the MCP extra (needs network — the `mcp` extra is
-PyPI-only until the PyPI hold lifts, OI-5/#36; without it the transport
-itself works); `--state-dir DIR` / `-StateDir DIR` pin the daemon state
-dir; `--no-up` / `-NoUp` skip the hub start. Re-running is safe: an
-already-running daemon is kept, and the snippet reports its real port.
+This is the flow documented in section 1 (the release page ships the
+scripts from `v0.3.0-alpha.5` on; owner directive OD-ALLINONE-01 item
+2.4, #38 comment 7820652742). The script flow: download the release
+assets (the wheel, `ottp-update.sha256`, and the three scripts) into ONE
+folder -> `install.bat` (Windows) / `sh install.sh` (POSIX) -> venv ->
+SHA-256-verified wheel -> `ottp up` -> the MCP config snippet is
+printed. Flags, state-dir layout and the idempotency guarantee are in
+section 1.
 
 Boot-time autostart is NOT installed by the scripts — boot autostart is
 opt-in only (guardrail 7; documented decision). The hub binds 127.0.0.1

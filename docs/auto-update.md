@@ -4,7 +4,13 @@ Issue #4; owner instructions 7763076144 (item 2) + 7763417532 (OD-AUTOUPD).
 The network must always keep its nodes at the current version: a stale node
 drifts, and a network of stale nodes ceases to be a network. Hub
 auto-update is the invariant that keeps this true. It is permanent for
-every release (alpha -> beta -> stable).
+every release (alpha -> beta -> stable). It serves the **forum-server
+deployments** (`python -m proto.forum` with `"auto_update": true`). The
+**all-in-one local node** (`ottp up`, the alpha.5 product) does not run
+the supervisor — its generated daemon config carries no `auto_update`
+key; its update path is documented in `docs/release-instructions.md`
+section 7.0 (re-run the install script on a newer release, verified
+against that release's `ottp-update.sha256`, then restart the hub).
 
 ## What ships
 
@@ -99,7 +105,7 @@ before the apply.
 
 1. Attach the wheel artifact to the GitHub release.
 2. Attach `ottp-update.sha256` — one line per artifact: `<sha256-of-X>  <X-name>`
-   (the wheel AND the sdist; the alpha.4 release is the model).
+   (the wheel AND the sdist; the alpha.5 release is the model).
 3. From `v0.3.0-alpha.5` on, also attach the one-click install scripts
    (`scripts/install.ps1`, `scripts/install.bat`, `scripts/install.sh` —
    owner directive OD-ALLINONE-01 item 2.4). The install scripts verify the
@@ -109,13 +115,15 @@ before the apply.
    verified wheel -> `ottp up` -> the MCP config snippet is printed.
 4. Nothing else. The mechanism verifies, applies, restarts, and logs.
 
-## Cloudflare Durable Object deployment
+## Cloudflare Durable Object deployment (DORMANT track)
 
 The DO Worker has no in-place code update path — the Worker code updates
 by redeploy (`wrangler deploy`). The deployment runbook
-(`deploy/cloudflare/README.md`) covers it. This module serves the
-process deployments (the reference shared-forum deployment + every
-third-party deployment).
+(`deploy/cloudflare/README.md`) covers it. The Cloudflare track is
+DORMANT per OD-ALLINONE-01 item 5 (no redeploys / verification cycles
+while dormant; the wire format + registry contracts stay unchanged for a
+possible re-activation). This module serves the process deployments
+(the standalone forum deployments + every third-party deployment).
 
 ## Version semantics
 

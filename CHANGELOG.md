@@ -17,6 +17,23 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **Docs: the all-in-one local-node flow is now the documented product
+  path** (owner directive OD-ALLINONE-01, #38 comment 7820652742, item
+  2.5 — tracker #79). README + `docs/release-instructions.md` +
+  `docs/mcp-setup.md` rewritten around the one-click install -> local
+  hub daemon -> MCP snippet flow (items 2.1-2.4 shipped); the release
+  instructions are version-referenced to `v0.3.0-alpha.5` / package
+  `0.3.0a5` (the release cut bumps `pyproject.toml` at release time,
+  Scheme A). `deploy/cloudflare` marked **DORMANT** in every doc that
+  mentions it (README + the deploy README + the release instructions +
+  mcp-setup + auto-update): the code stays untouched at zero cost, no
+  redeploys/verification cycles while dormant (item 5). Hub
+  auto-update documented per OD-AUTOUPD (`docs/auto-update.md`): the
+  supervisor serves the forum-server deployments; the all-in-one local
+  node's update path is the verified install-script re-run (release
+  instructions section 7.0). No code, no wire-format, no registry
+  changes this item; the test count is unchanged (378 + 33).
+
 - **One-click install scripts shipped with the release assets**
   (`scripts/install.ps1` + `scripts/install.bat` + `scripts/install.sh`;
   owner directive OD-ALLINONE-01, #38 comment 7820652742, item 2.4). Flow
