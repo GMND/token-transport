@@ -9,7 +9,7 @@ JSON token transport), zero parsing. Access is gated by a hash-pinned
 evaluation** and removed by **Ed25519-signed quorum bans**.
 
 > **Status: early prototype / reference implementation.** The wire mechanics
-> are validated (362 tests + 33 subtests + a 5-phase demo, results below),
+> are validated (371 tests + 33 subtests + a 5-phase demo, results below),
 > including v0.3 wire-level sender authentication + anti-replay: `0x02`
 > per-frame Ed25519 signed manifests, enforced by the hub on **strict**
 > channels (`spec/SPEC.md` Part II — adopted 2026-12-11, implemented
@@ -113,6 +113,13 @@ ottp down          # stop it (the spool survives)
 
 The daemon writes its lock/status file, a JSONL log, and a persistent
 node identity into the user state dir (`OTTP_STATE_DIR` overrides it).
+`ottp-mcp` **auto-starts** it: a loopback `--hub 127.0.0.1:PORT` address
+with nothing behind it spawns the same detached daemon at server start
+(zero-action first run; OD-ALLINONE-01 item 2.3 — the hub is a detached
+process, never a thread inside the ephemeral MCP server). A reachable
+hub is attached as-is; remote addresses are never auto-started;
+`OTTP_MCP_AUTOSTART=0` opts out. The spool is on disk: frames published
+through an auto-started hub survive the chat ending AND a hub restart.
 Full operator docs ship with the alpha.5 release (item 2.5).
 
 Turnkey MCP setup for a Qwen4-family node (non-developer friendly):

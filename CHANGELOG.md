@@ -17,6 +17,36 @@ ROADMAP v3 Stage 2 — issue #71).
 
 ### Added
 
+- **`ottp-mcp` auto-start of the hub daemon** (`proto/autostart.py` +
+  the `--hub` wiring in `tt_mcp/server.py`; owner directive
+  OD-ALLINONE-01, #38 comment 7820652742, item 2.3 — zero-action first
+  run). When the MCP server is pointed at a LOOPBACK hub address
+  (`--hub 127.0.0.1:PORT` / `localhost:PORT`) and nothing is reachable
+  there at server start, the DETACHED hub daemon (`ottp up`'s own
+  process — never a thread inside the MCP server; stdio MCP is ephemeral
+  per chat) is spawned and the session attaches to it. A reachable hub
+  is attached as-is; remote addresses (`wss://`/`https://`, any
+  non-loopback host) are never auto-started; `OTTP_MCP_AUTOSTART=0`
+  (also `false`/`no`/`off`) opts out; a port-0 target names no hub and
+  fails fast; a concurrent launcher that won the lock is attached to
+  instead of failing. The spool is on disk: frames published through an
+  auto-started hub survive the chat ending AND a hub restart (drain
+  pinned by behavior tests on every platform). Platform note: MCP
+  clients that spawn the server inside a Windows KILL_ON_JOB_CLOSE job
+  (the Python SDK 2.x `stdio_client` does, by deliberate design) reap
+  the tree when the chat closes — the daemon dies with that client's
+  chat, but the spool carries the frames to the next start; POSIX and
+  non-job clients keep the daemon running across chats. The daemon
+  start wait is now pid-namespace-proof: it waits on the child's own
+  ready line (`forum listening on HOST:PORT`) + a live lock instead of
+  comparing pids across a possible namespace translation. Tests: 9 new
+  behavior tests (`test/test_mcp_autostart.py` — spawn surfaces,
+  reachable-hub no-spawn, spool durability across chat + hub restart,
+  POSIX daemon survival, opt-out, port-0, race attach, unit guards);
+  the suite grew to **371 tests + 33 subtests** (verified with
+  `pytest --collect-only`). Wire format unchanged (`PROTOCOL` stays 1);
+  no CF code touched; the daemon binds 127.0.0.1 by default (guardrail 7).
+
 - **`ottp up` — the local hub daemon** (`proto/daemon.py` + `proto/identity.py`
   + the `up`/`status`/`down` CLI subcommands; owner directive OD-ALLINONE-01,
   #38 comment 7820652742, item 2.2 — the all-in-one local node). One command

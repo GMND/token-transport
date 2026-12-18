@@ -37,18 +37,24 @@ class TransportSession:
 
     MAX_DRAIN = 100  # cap for receive(count=...)
 
-    def __init__(self, registry_path, hub_addr=None):
+    def __init__(self, registry_path, hub_addr=None, hub=None):
         """Load the registry, attach the hub, join no node yet.
 
         ``hub_addr`` ("HOST:PORT") attaches the session to an INDEPENDENT
         localhost hub process over the loopback JSONL transport (issue
         #68, ROADMAP B3-(a)); ``None`` (the default) keeps the in-process
         hub (prototype scope, spec gap G3) — the MCP server's shape.
+        ``hub`` accepts a pre-built hub object (any HubClient/Hub): when
+        given it wins over ``hub_addr`` — the auto-start hook
+        (proto.autostart, OD-ALLINONE-01 item 2.3) builds the hub that
+        way; ``hub_addr`` is kept on the session for the status surface.
         """
         self.registry_path = Path(registry_path)
         self.registry = Registry(self.registry_path)
         self.hub_addr = hub_addr
-        if hub_addr is not None:
+        if hub is not None:
+            self.hub = hub
+        elif hub_addr is not None:
             host, port = parse_hub_addr(hub_addr)
             self.hub = HubClient.connect(host, port)
         else:

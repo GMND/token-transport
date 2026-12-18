@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import sys
 
+from proto.autostart import AutostartError, attach_session_hub
 from proto.bundled import REGISTRY_ENV, registry_source, resolve_registry_path
 from proto.transport import TransportError
 
@@ -135,7 +136,12 @@ def main(argv=None) -> None:
     ap.add_argument("--hub", default=None,
                     help="HOST:PORT of an independent localhost hub process "
                          "(issue #68 / B3-(a); issue #72); default: "
-                         "in-process hub (prototype scope, spec gap G3)")
+                         "in-process hub (prototype scope, spec gap G3). "
+                         "A loopback --hub address that is not reachable at "
+                         "start auto-spawns the local hub daemon "
+                         "(`ottp up`; OD-ALLINONE-01 item 2.3 — the daemon "
+                         "is a detached process, never a thread in here); "
+                         "set OTTP_MCP_AUTOSTART=0 to opt out")
     ap.add_argument("--version", action="version",
                     version=f"ottp {__version__}")
     args = ap.parse_args(argv)
@@ -150,8 +156,19 @@ def main(argv=None) -> None:
                  f"{REGISTRY_ENV})")
 
     try:
-        session = TransportSession(registry_path, hub_addr=args.hub)
+        # Auto-start hook (OD-ALLINONE-01 item 2.3): a loopback --hub
+        # address with nothing behind it spawns the detached hub daemon
+        # (zero-action first run); remote hubs and reachable hubs are
+        # attached as-is; no --hub keeps the in-process hub unchanged.
+        hub = attach_session_hub(args.hub)
+    except AutostartError as e:
+        ap.error(str(e))
     except TransportError as e:
+        ap.error(f"hub connection error: {e}")
+
+    try:
+        session = TransportSession(registry_path, hub_addr=args.hub, hub=hub)
+    except TransportError as e:    # unreachable: the hook connected already
         ap.error(f"hub connection error: {e}")
 
     if args.node_config:
