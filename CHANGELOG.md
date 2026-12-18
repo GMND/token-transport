@@ -13,6 +13,30 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
+## [Unreleased]
+
+### Added
+
+- **alpha.8 relay prototype, opt-in only (tracker #19; owner instruction
+  OD-CONT #38/7848147898 item 3): `proto/relay.py`** — a store-and-forward
+  relay between two local nodes behind an explicit opt-in flag
+  (`--relay-to`, loopback/dual-port only, no public deployment). The relay
+  is a PASSTHROUGH that holds no trust: per-frame watermark check
+  (`relay_replay`, layer 2), channel pin admission (`pin_mismatch`),
+  spool append (durability), then forward to the egress peer — which
+  re-enforces every relayed frame with its full check set. The wire format
+  is UNCHANGED (`ottp-hub/1` carrier + `0x02` manifest reused byte-for-
+  byte); no existing module gains relay behavior (`proto/spool.py` gains
+  one additive read-only `pending_indices` helper). Behavior tests:
+  `test/test_relay.py` — the four `docs/relay-design.md` section 5 gates
+  (replay rejection at layer 2 AND layer 1, pin verification across hops,
+  attribution across the hop, spool-then-forward durability) + the
+  loopback-only / opt-in gates.
+
+- **Behaviour tests grown to 407 tests + 33 subtests** at this release
+  (verified with `pytest --collect-only`: 407 collected items; +17 since
+  alpha.7: the alpha.8 relay acceptance suite `test/test_relay.py`).
+
 ## [0.3.0-alpha.7] — 2026-12-18 (federation design + multi-node readiness; owner instruction OD-CONT #38/7848147898 item 3)
 
 ### Added
