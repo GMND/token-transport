@@ -1,7 +1,0 @@
-{"ts":"2026-12-15T05:51:13.900+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:54352"}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"transport.joined","level":"INFO","addr":"127.0.0.1:54352","node_id":"ev-cara","channel":1002}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"node.recv","level":"INFO","node_id":"ev-cara","channel":1002,"sender":"ev-alice","seq":1,"n_tokens":11}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"node.recv","level":"INFO","node_id":"ev-cara","channel":1002,"sender":"ev-alice","seq":2,"n_tokens":11}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"node.recv","level":"INFO","node_id":"ev-cara","channel":1002,"sender":"ev-alice","seq":3,"n_tokens":11}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"node.recv","level":"INFO","node_id":"ev-cara","channel":1002,"sender":"ev-alice","seq":4,"n_tokens":11}
-{"ts":"2026-12-15T05:51:14.421+00:00","event":"node.recv","level":"INFO","node_id":"ev-cara","channel":1002,"sender":"ev-alice","seq":5,"n_tokens":11}

@@ -1,5 +1,0 @@
-{"ts":"2026-12-15T05:51:13.741+00:00","event":"hub.server_started","level":"INFO","host":"127.0.0.1","port":0}
-{"ts":"2026-12-15T05:51:13.742+00:00","event":"hub.conn_open","level":"INFO","addr":"127.0.0.1:54353"}
-{"ts":"2026-12-15T05:51:13.900+00:00","event":"hub.conn_open","level":"INFO","addr":"127.0.0.1:54354"}
-{"ts":"2026-12-15T05:51:14.420+00:00","event":"spool.drain","level":"INFO","channel":1002,"node_id":"ev-cara","frames":8}
-{"ts":"2026-12-15T05:51:14.460+00:00","event":"hub.conn_close","level":"INFO","addr":"127.0.0.1:54354"}

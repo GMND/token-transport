@@ -1,5 +1,0 @@
-{
-  "node_id": "alice",
-  "family": "qwen3",
-  "tokenizer": "../registry/tokenizers/qwen3-tokenizer.json"
-}
