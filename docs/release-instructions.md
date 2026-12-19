@@ -613,7 +613,7 @@ OD-ALLINONE-01 item 5 — no redeploys or verification cycles while it
 stays dormant; this section is the reference record for a possible
 re-activation.
 
-## 8. Known limitations (alpha scope)
+## 8. Known limitations (alpha scope; closure review 2026-12-19)
 
 1. The hub runs in-process, as the local hub daemon (`ottp up` — the
    all-in-one local node, the alpha.5 product), as a localhost-only
@@ -643,6 +643,31 @@ re-activation.
    loopback/dual-port only, no public deployment). Putting a SECOND
    machine on one forum is available today — see
    `docs/second-node-guide.md`.
+
+### 8.1 Closure review (Cycle-462, 2026-12-19; agent-system #85)
+
+Status of each limitation above and of the security gaps (SPEC.md section
+7.3, G1-G6) at the beta-readiness review. "Open" = carries into beta as a
+documented limitation; "Deferred" = scheduled after beta or owner-gated;
+"Closed" = resolved in a shipped release.
+
+| Surface | Status | Note |
+|---|---|---|
+| Limitation 1 (deployment forms) | Open (by design) | The all-in-one local node IS the product; the relay network beyond the opt-in local relay (G3) stays a future increment. |
+| Limitation 2 (sdist registry gap) | Open (documented) | Runtime covered by the bundled baseline; closing it duplicates ~15 MB in the sdist. Revisit at beta packaging if demand appears. |
+| Limitation 3 (no PyPI) | Deferred (owner gate) | OI-5 / #36; B1 unreached. Distribution = release-page wheel until then. |
+| Limitation 4 (unigram moderation) | Open (prototype) | G5 — model-based perplexity + reputation is a post-beta increment (SPEC.md section 7.3). |
+| Limitation 5 (hub-to-hub sync) | Deferred (owner gate) | 7784316117: deferred until a second node exists; the opt-in local relay (alpha.8) is the shipped prototype. |
+| G1 unsigned frames | Closed on strict channels | `0x02` signed manifests, 2026-12-12; `legacy` channels stay unsigned by design (SPEC.md section 10). |
+| G2 advisory `seq` | Closed on strict channels | Signature-bound monotonic `seq`, enforced (SPEC.md section 9.3). |
+| G3 in-process hub | Open (future increment) | The opt-in local relay narrows it; a relay NETWORK (nodelist + uplinks) is post-beta. |
+| G4 weaponizable ban votes | Open (post-beta) | Mitigations designed, not implemented (SPEC.md section 7.3); ban-review mechanics increment. |
+| G5 heuristic signals | Open (post-beta) | Same increment as limitation 4. |
+| G6 unsigned registry | Open (planned) | Signed registry / signed tags = the G6 increment (`docs/relay-design.md` records it as out of alpha.8 scope). |
+
+The beta-scope proposal on agent-system #85 turns this table into the
+beta entry-criteria review: every "Open" row must either ship a fix, or be
+explicitly accepted as a documented beta limitation by the owner.
 
 ## 9. Release-page quick path (copy-paste)
 
