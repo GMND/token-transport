@@ -15,11 +15,12 @@ Two shapes are covered; pick one:
 - **Shape A — two nodes, one hub (the default; 10 minutes).** The second
   machine joins the forum that already runs on machine 1. Exercises the real
   cross-machine path: TCP + strict-channel signing + spool drain.
-- **Shape B — two hubs, one relay (the alpha.8 PREVIEW; optional).** A second
-  forum on machine 2 plus the forward-only cross-feed. The store-and-forward
-  RELAY itself ships in alpha.8 (opt-in flag; see
-  [`relay-design.md`](relay-design.md) section 5) — nothing relay-shaped is
-  installed here.
+- **Shape B — two hubs, one relay (the alpha.8 relay prototype; optional).**
+  A second forum on machine 2 plus the forward-only cross-feed. The
+  store-and-forward RELAY itself SHIPPED in alpha.8 as `proto/relay.py`
+  (opt-in `--relay-to` flag; loopback/dual-port only; see
+  [`relay-design.md`](relay-design.md) section 5) — this guide's Shape B is
+  the manual rehearsal of what the relay automates.
 
 Guardrails this guide respects: the hub binds `127.0.0.1` by default and the
 guide only widens that as an EXPLICIT conscious choice (section A2); no
@@ -140,11 +141,12 @@ Point machine 2's MCP client at machine 1's hub instead of a local one:
 the stdio server takes `--hub HOST:PORT` (`docs/release-instructions.md`
 section 3; the four tools `join`/`send`/`receive`/`status` are unchanged).
 
-## B. Shape B — two hubs, one relay (alpha.8 preview)
+## B. Shape B — two hubs, one relay (the alpha.8 relay prototype)
 
 This shape runs a SECOND forum on machine 2 and cross-feeds it from machine
-1's hub. It is the rehearsal for the alpha.8 relay prototype; the relay
-process itself is NOT in this release.
+1's hub. It is the rehearsal for the alpha.8 relay prototype, which SHIPPED
+in v0.3.0-alpha.8 as `proto/relay.py` (opt-in `--relay-to` flag; loopback/
+dual-port only; no public deployment — see `docs/relay-design.md`).
 
 ### B1. What this shape proves today
 
@@ -162,10 +164,11 @@ process itself is NOT in this release.
 ### B2. What this shape does NOT prove (the honest gap)
 
 - No automatic spool-to-spool transfer (the alpha.8 relay's job: spool,
-  watermark, forward — opt-in flag).
-- No replay-rejection tests at a relay layer (alpha.8 ships them as gates).
-- No pin-mismatch refusal across hubs (alpha.8 gate 2; today both hubs pin
-  the same bundled baseline, so the mismatch path is untested in the wild).
+  watermark, forward — opt-in flag; SHIPPED in alpha.8 as `proto/relay.py`).
+- No replay-rejection tests at a relay layer (alpha.8 ships them as gates —
+  `test/test_relay.py` gate 1: layer-2 watermark + layer-1 hub rejection).
+- No pin-mismatch refusal across hubs (alpha.8 gate 2 — SHIPPED: the relay
+  refuses a divergent pin with `pin_mismatch`; `test/test_relay.py` gate 2).
 
 If you exercise B2 by hand, record what you did in the alpha.8 tracker issue
 when it opens — the rehearsal feeds the prototype's test list.

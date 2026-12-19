@@ -1,9 +1,11 @@
-# Relay design — cross-hop federation of local hubs (DESIGN; not implemented)
+# Relay design — cross-hop federation of local hubs (implemented in alpha.8)
 
-**Status: DESIGN ONLY.** This document plans the alpha.8 relay increment
-(owner instruction OD-CONT #38/7848147898 item 3: "alpha.8 — relay prototype,
-opt-in only"). No relay code ships with it; the wire format and every
-on-wire contract are UNCHANGED (see
+**Status: IMPLEMENTED (alpha.8, `proto/relay.py`, tracker #19).** This
+document planned the alpha.8 relay increment (owner instruction OD-CONT
+#38/7848147898 item 3: "alpha.8 — relay prototype, opt-in only"); the
+prototype SHIPPED in v0.3.0-alpha.8 as a passthrough (`proto/relay.py` —
+watermark + pin admission + spool + forward to the egress peer `--relay-to`).
+The wire format and every on-wire contract are UNCHANGED (see
 [`protocol-versioning.md`](protocol-versioning.md)). It is a companion to
 [`../spec/sync-draft.md`](../spec/sync-draft.md) (the hub-to-hub packet sketch,
 normative only via the SPEC.md section 12 adoption process) and it supersedes

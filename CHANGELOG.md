@@ -13,7 +13,7 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
-## [Unreleased]
+## [0.3.0-alpha.8] — 2026-12-19 (relay prototype, opt-in only; owner instruction OD-CONT #38/7848147898 item 3)
 
 ### Added
 
