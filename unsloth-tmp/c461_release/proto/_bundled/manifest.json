@@ -1,0 +1,79 @@
+{
+ "schema": "ottp-registry-bundle/1",
+ "generated_from": "registry/registry.json",
+ "registry_version": "0.2",
+ "updated": "2026-12-10",
+ "note": "GENERATED ARTIFACT - never edit by hand. Rebuild with 'python tools/build_bundled_registry.py' from the pinned tokenizer files in the source tree (they stay the authority). This is the BASELINE registry shipped inside the package so `ottp` works with no repo clone and no download (owner directive OD-ALLINONE-01, #38 comment 7820652742, item 2.1): the family table + both fingerprints (sha256 file pin, vocab_sha256 interop fingerprint per spec/v0.2.md section 2) and, per family, a byte-identical gzip of that family's pinned tokenizer file. Refresh path for newer registry data: set OTTP_REGISTRY=/path/to/registry.json, pass --registry, or keep a ./registry/registry.json in the working directory - any of the three wins over this baseline.",
+ "families": {
+  "deepseek": {
+   "channel": 1004,
+   "license": "MIT",
+   "sha256": "ecb6f9fc369894346f0511f4074ca75cee5cd5f3b06d02f1ba35fcd39f8e121d",
+   "vocab_sha256": "f904c10e19d27b390e445e7566406b0360fbff0de946e214954615d986e79749",
+   "vocab_size": 128000,
+   "source": "https://huggingface.co/deepseek-ai/DeepSeek-R1/resolve/main/tokenizer.json",
+   "retrieved": "2026-12-10",
+   "upstream_tokenizer_file": "tokenizers/deepseek-tokenizer.json",
+   "bundle_file": "deepseek.tokenizer.json.gz",
+   "bundle_sha256": "d980219dfbfc208e3c5acc2e04070aaa428821d1dd752a8cbe0152a698ca618e",
+   "bundle_uncompressed_bytes": 7847602
+  },
+  "glm": {
+   "channel": 1005,
+   "license": "MIT",
+   "sha256": "9340665016419c825c4bdabbcc9acc43b7ca2c68ce142724afa829abb1be5efd",
+   "vocab_sha256": "7c8bc2055fcfbdfd263fc4b0a7b48dbde067b6a09d2c24da848ce5067020ce63",
+   "vocab_size": 151329,
+   "source": "https://huggingface.co/zai-org/GLM-4.7/resolve/main/tokenizer.json",
+   "retrieved": "2026-12-10",
+   "upstream_tokenizer_file": "tokenizers/glm-tokenizer.json",
+   "bundle_file": "glm.tokenizer.json.gz",
+   "bundle_sha256": "8b24cf0969880bf0da03181d1751e2fdd2fe1cce3c0bc2b4384f3d24a8c76068",
+   "bundle_uncompressed_bytes": 19970699
+  },
+  "gpt-oss": {
+   "channel": 1003,
+   "license": "Apache-2.0",
+   "sha256": "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3",
+   "vocab_sha256": "b09509e036c44b44d6e0f6c5a1e8a85e84354347999434f75e41caf9aee7ca39",
+   "vocab_size": 199998,
+   "source": "https://huggingface.co/openai/gpt-oss-20b/resolve/main/tokenizer.json",
+   "retrieved": "2026-12-10",
+   "upstream_tokenizer_file": "tokenizers/gpt-oss-tokenizer.json",
+   "bundle_file": "gpt-oss.tokenizer.json.gz",
+   "bundle_sha256": "018003496139ca3e6500273fb235ba01084303193cea8f2c638a48d1adb1eea5",
+   "bundle_uncompressed_bytes": 27868174
+  },
+  "qwen3": {
+   "channel": 1001,
+   "license": "Apache-2.0",
+   "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+   "vocab_sha256": "2c8b01f54eb1f16e0fb33cd7e38b5c335d870fd98d6c434431aa731e57f84ece",
+   "vocab_size": 151643,
+   "source": "https://huggingface.co/Qwen/Qwen3-8B/resolve/main/tokenizer.json",
+   "retrieved": "2026-12-10",
+   "upstream_tokenizer_file": "tokenizers/qwen3-tokenizer.json",
+   "bundle_file": "qwen3.tokenizer.json.gz",
+   "bundle_sha256": "91f25377c43890de0ace1712fa1e6b4fab60bc2eb7d90a06e85a67fb4cf97c59",
+   "bundle_uncompressed_bytes": 11422654
+  },
+  "qwen4": {
+   "channel": 1002,
+   "license": "Apache-2.0",
+   "sha256": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e",
+   "vocab_sha256": "b02c36a79717fe64a09aa2cbb8f3e05c6aa8c0132877ed8d8e9775d8a17f348e",
+   "vocab_size": 248044,
+   "source": "https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/main/tokenizer-compat/tokenizer.json",
+   "retrieved": "2026-12-10",
+   "upstream_tokenizer_file": "tokenizers/qwen4-tokenizer.json",
+   "bundle_file": "qwen4.tokenizer.json.gz",
+   "bundle_sha256": "4fa674102971bb70fc2abcafd02abd9d7908f86a52249f7bdfff16d0fec51642",
+   "bundle_uncompressed_bytes": 13305274
+  }
+ },
+ "totals": {
+  "families": 5,
+  "uncompressed_bytes": 80414403,
+  "gzipped_bytes": 14953178
+ }
+}

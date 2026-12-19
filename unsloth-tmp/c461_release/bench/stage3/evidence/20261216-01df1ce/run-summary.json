@@ -1,0 +1,318 @@
+{
+ "provenance": {
+  "date_utc": "2026-12-16T19:35:42+00:00",
+  "commit_measured": "01df1ce",
+  "machine": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.13",
+  "command": "python bench/stage3/dogfood.py",
+  "topology": "one host: hub processes + CLI processes + MCP server process, all real subprocesses on loopback TCP; ttlog JSONL attached to every process via bench/stage1/ttproc.py",
+  "family": "qwen4 (ARCH-9 test scope)",
+  "channel": 1002,
+  "issue": "#72 + #73 \u2014 ROADMAP v3 Stage 3 agent-executable layer; forum-surface phases (issue #73)"
+ },
+ "findings": [
+  "F-259-1 (OC-4, FIXED this cycle): ottp-mcp could not attach to an independent hub process \u2014 TransportSession supported hub_addr (B3-(a), issue #68) but the server main() never exposed it; added --hub HOST:PORT (tt_mcp/server.py) + the behavior test test_mcp_stdio.py::test_mcp_server_attaches_to_independent_hub.",
+  "F-259-2 (observation, NO code change): the hub server answers a malformed request line with an error response but emits no telemetry event; this run asserts the response directly (D3). A hub.bad_request_line event is a candidate for a later cycle if the owner wants the hub-side census complete.",
+  "F-316-1 (observation, NO code change): the hub does not clean up subscriptions when a node's connection closes \u2014 frames published after a subscriber's disconnect still count as deliveries into the dead queue (F3 measures this: 2 offline frames * 2 dead subscribers = 4 deliveries, no latency pairs). A memory leak + a telemetry distortion; the fix is a product change (subscription cleanup on conn_close) \u2014 a candidate for a later cycle if the owner wants it.",
+  "Coverage limits (documented in RESULTS.md): banned rejections are in-process-only (no ban-complaint flow over the wire \u2014 proto/transport.py docstring); transport.bad_frame needs corruption mid-push \u2014 not exercised by this topology. The aggregator censuses what the logs contain; zeros are real measurements."
+ ],
+ "d0": {
+  "hub_addr": "127.0.0.1:49981",
+  "hub_pid": 15004,
+  "spool_dir": "C:\\Users\\GMND\\.unsloth\\studio\\sandbox\\tt-public\\bench\\stage3\\evidence\\20261216-01df1ce\\spool",
+  "mode": "strict"
+ },
+ "d1": {
+  "nodes": [
+   "df-alice",
+   "df-bob",
+   "df-cara"
+  ],
+  "mode": "strict",
+  "pubkeys": {
+   "df-alice": "e6ae9bd0b62fb717...",
+   "df-bob": "5e3c71ae8f4e5810...",
+   "df-cara": "68a4ef07cfc3976e..."
+  },
+  "bursts": {
+   "alice": 6,
+   "bob": 4,
+   "cara": 3
+  },
+  "sends": 13,
+  "deliveries": 26,
+  "drains_byte_exact": true,
+  "duplicates": 0,
+  "timeout_probe": "recv 1 0.3 on an empty inbox -> ok=false exit 4",
+  "live_window_start": "2026-12-16T19:35:44.217+00:00"
+ },
+ "d2": {
+  "node": "df-mcp",
+  "surface": "ottp-mcp stdio (MCP SDK client)",
+  "hub": "hub#1 process via --hub",
+  "sent": 4,
+  "join_drain": "A1 recovery at the MCP surface: the join drained the 13-frame D1 backlog; receive() returned it byte-exact",
+  "cli_drains": "alice/bob/cara each 4, byte-exact",
+  "empty_receive": "node.recv_timeout telemetry from df-mcp"
+ },
+ "d3": {
+  "rejections_raised_client_side": [
+   "bad_signature",
+   "replay",
+   "unregistered",
+   "unsigned"
+  ],
+  "mechanism": "control-connection publishes onto strict 1002; each raised StrictChannelError with the matching reason",
+  "garbage_line": "raw socket -> malformed-JSON error response; hub survived (status ok, strict still armed)",
+  "note": "hub-side telemetry cross-checked in D5 (by_reason census)"
+ },
+ "t_kill_iso": "2026-12-16T19:35:48.404+00:00",
+ "d4": {
+  "kill": "hub#1 HARD-killed mid-session (alice still connected)",
+  "probe_after_kill": "TransportError: connection to hub 127.0.0.1:49981 is closed",
+  "reconnect": "the CLI cannot reconnect (B3-(a): one join per connection, no auto-reconnect); post-restart sessions are fresh CLI processes \u2014 the A1 rejoin path",
+  "hub2_pid": 20788,
+  "hub2_addr": "127.0.0.1:62203",
+  "mode_state_after_restart": "empty (hub memory) \u2014 re-armed strict",
+  "backlog_drained": {
+   "df-erin": 17,
+   "df-frank": 17
+  },
+  "byte_exact": true,
+  "duplicates": 0,
+  "fifo": "exact (append order)",
+  "live_exchange_after_restart": "erin 2 + frank 2, byte-exact"
+ },
+ "f0": {
+  "forum_addr": "127.0.0.1:62212",
+  "forum_pid": 16036,
+  "spool_dir": "C:\\Users\\GMND\\.unsloth\\studio\\sandbox\\tt-public\\bench\\stage3\\evidence\\20261216-01df1ce\\forum-spool",
+  "policy": "strict-by-default on registry channels"
+ },
+ "f1": {
+  "nodes": [
+   "df-fa",
+   "df-fb",
+   "df-fc"
+  ],
+  "policy": "forum strict-by-default (no control setup)",
+  "bursts": {
+   "fa": 4,
+   "fb": 2
+  },
+  "sends": 6,
+  "deliveries": 12,
+  "drains_byte_exact": true,
+  "duplicates": 0,
+  "pubkeys": {
+   "df-fa": "48da5fedffaa17a3...",
+   "df-fb": "8cfa0aed43e2b5f7...",
+   "df-fc": "7a7df229b63b9358..."
+  }
+ },
+ "f2": {
+  "rejections": {
+   "replay": 1,
+   "unsigned": 1
+  },
+  "mechanism": "control-connection publishes onto strict 1002; each raised StrictChannelError with the matching reason",
+  "note": "hub-side telemetry cross-checked in D6 (by_reason census)"
+ },
+ "t_f_kill_iso": "2026-12-16T19:35:52.255+00:00",
+ "f3": {
+  "offline_frames": 2,
+  "spool_lines_after": 8,
+  "timeout_probe": "recv 1 0.3 on an empty inbox -> ok=false exit 4",
+  "probe_after_kill": "TransportError: connection to hub 127.0.0.1:62212 is closed",
+  "kill": "forum#1 HARD-killed mid-session (fa still connected)"
+ },
+ "f4": {
+  "forum2_policy": "legacy default + 1002 legacy (config-driven)",
+  "backlog_drained": {
+   "df-fb2": 8,
+   "df-fa2": 8
+  },
+  "byte_exact": true,
+  "duplicates": 0,
+  "fifo": "exact (append order)",
+  "live_exchange_after_restart": "fa2 2 + fb2 2, byte-exact"
+ },
+ "d5": {
+  "checks": [
+   {
+    "check": "node_send == plan",
+    "ok": true,
+    "detail": "33 == 21 + 12"
+   },
+   {
+    "check": "hub_publish == plan",
+    "ok": true,
+    "detail": "33 == 21 + 12"
+   },
+   {
+    "check": "deliveries_total == plan",
+    "ok": true,
+    "detail": "62 == 42 + 20"
+   },
+   {
+    "check": "node_recv == plan",
+    "ok": true,
+    "detail": "121 == 89 + 32"
+   },
+   {
+    "check": "spool appends == plan",
+    "ok": true,
+    "detail": "33 == 21 + 12"
+   },
+   {
+    "check": "depth high-water == plan",
+    "ok": true,
+    "detail": "{'1002': 21}"
+   },
+   {
+    "check": "drains == plan",
+    "ok": true,
+    "detail": "5/63 == 5/63"
+   },
+   {
+    "check": "rejection reasons exact",
+    "ok": true,
+    "detail": "{'bad_signature': 1, 'replay': 2, 'unregistered': 1, 'unsigned': 2}"
+   },
+   {
+    "check": "recv timeouts == plan",
+    "ok": true,
+    "detail": "3 == 2 + 1"
+   },
+   {
+    "check": "latency accounting exact",
+    "ok": true,
+    "detail": "paired=121 unmatched=0 redeliveries=0 negative=0"
+   },
+   {
+    "check": "live pairs == deliveries",
+    "ok": true,
+    "detail": "58 == 42 + 16"
+   },
+   {
+    "check": "recovery pairs == drain_frames",
+    "ok": true,
+    "detail": "63 == 47 + 16"
+   },
+   {
+    "check": "live deliveries fast (p95 < 30 s)",
+    "ok": true,
+    "detail": "p95=0.568"
+   },
+   {
+    "check": "forum starts == plan",
+    "ok": true,
+    "detail": "2 == 2"
+   },
+   {
+    "check": "forum stops == plan",
+    "ok": true,
+    "detail": "0 == 0"
+   },
+   {
+    "check": "forum policy modes == plan",
+    "ok": true,
+    "detail": "{'legacy': 1, 'strict': 1}"
+   },
+   {
+    "check": "forum sends == plan",
+    "ok": true,
+    "detail": "33 == 21 + 12"
+   },
+   {
+    "check": "forum deliveries == plan",
+    "ok": true,
+    "detail": "62 == 42 + 20"
+   },
+   {
+    "check": "forum spool appends == plan",
+    "ok": true,
+    "detail": "33 == 21 + 12"
+   },
+   {
+    "check": "forum drains == plan",
+    "ok": true,
+    "detail": "5 == 3 + 2"
+   },
+   {
+    "check": "forum drain frames == plan",
+    "ok": true,
+    "detail": "63 == 47 + 16"
+   },
+   {
+    "check": "forum recv timeouts == plan",
+    "ok": true,
+    "detail": "3 == 2 + 1"
+   },
+   {
+    "check": "node set exact (with forum)",
+    "ok": true,
+    "detail": "['df-alice', 'df-bob', 'df-cara', 'df-erin', 'df-fa', 'df-fa2', 'df-fb', 'df-fb2', 'df-fc', 'df-frank', 'df-mcp']"
+   },
+   {
+    "check": "hub generations == plan",
+    "ok": true,
+    "detail": "4 == 2 + 2 (forum#1 + forum#2)"
+   }
+  ],
+  "all_green": true,
+  "latency_live_seconds": {
+   "count": 58,
+   "min": 0.0,
+   "p50": 0.032,
+   "mean": 0.174448,
+   "p90": 0.529,
+   "p95": 0.568,
+   "max": 0.596
+  },
+  "latency_recovery_seconds": {
+   "count": 63,
+   "min": 1.144,
+   "p50": 3.495,
+   "mean": 3.449587,
+   "p90": 5.531,
+   "p95": 5.558,
+   "max": 5.573
+  },
+  "latency_note": "live = pump deliveries during the sessions; recovery = D4 backlog drains (includes the restart + rejoin wait, not network latency)",
+  "stats_file": "stats.json"
+ },
+ "total_seconds": 11.758,
+ "evidence_files": [
+  "collector.jsonl",
+  "df-alice.json",
+  "df-alice.jsonl",
+  "df-bob.json",
+  "df-bob.jsonl",
+  "df-cara.json",
+  "df-cara.jsonl",
+  "df-erin.json",
+  "df-erin.jsonl",
+  "df-fa.json",
+  "df-fa.jsonl",
+  "df-fa2.json",
+  "df-fa2.jsonl",
+  "df-fb.json",
+  "df-fb.jsonl",
+  "df-fb2.json",
+  "df-fb2.jsonl",
+  "df-fc.json",
+  "df-fc.jsonl",
+  "df-frank.json",
+  "df-frank.jsonl",
+  "df-mcp.json",
+  "df-mcp.jsonl",
+  "forum1.json",
+  "forum1.jsonl",
+  "forum2.json",
+  "forum2.jsonl",
+  "hub.jsonl",
+  "hub2.jsonl",
+  "stats.json"
+ ]
+}

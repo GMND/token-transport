@@ -1,0 +1,8 @@
+{"ts":"2026-12-19T03:18:43.307+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:55835"}
+{"ts":"2026-12-19T03:18:44.837+00:00","event":"transport.joined","level":"INFO","addr":"127.0.0.1:55835","node_id":"df-fc","channel":1002}
+{"ts":"2026-12-19T03:18:44.910+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fa","seq":1,"n_tokens":12}
+{"ts":"2026-12-19T03:18:44.910+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fa","seq":2,"n_tokens":12}
+{"ts":"2026-12-19T03:18:44.910+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fa","seq":3,"n_tokens":12}
+{"ts":"2026-12-19T03:18:44.910+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fa","seq":4,"n_tokens":12}
+{"ts":"2026-12-19T03:18:44.948+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fb","seq":1,"n_tokens":12}
+{"ts":"2026-12-19T03:18:44.948+00:00","event":"node.recv","level":"INFO","node_id":"df-fc","channel":1002,"sender":"df-fb","seq":2,"n_tokens":12}

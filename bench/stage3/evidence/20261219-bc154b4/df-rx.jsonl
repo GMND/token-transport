@@ -1,0 +1,4 @@
+{"ts":"2026-12-19T03:18:47.919+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:52247"}
+{"ts":"2026-12-19T03:18:48.461+00:00","event":"transport.joined","level":"INFO","addr":"127.0.0.1:52247","node_id":"df-rx","channel":1002}
+{"ts":"2026-12-19T03:18:48.461+00:00","event":"node.recv","level":"INFO","node_id":"df-rx","channel":1002,"sender":"df-rfeed","seq":1,"n_tokens":9}
+{"ts":"2026-12-19T03:18:48.461+00:00","event":"node.recv","level":"INFO","node_id":"df-rx","channel":1002,"sender":"df-rfeed","seq":2,"n_tokens":9}

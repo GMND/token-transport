@@ -1,0 +1,133 @@
+{
+  "mode": "full",
+  "timestamp_utc": "2026-12-12T09:01:53+00:00",
+  "machine": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+    "os": "Darwin",
+    "os_release": "25.6.0",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpus": 3,
+    "python": "3.13.17",
+    "python_implementation": "CPython"
+  },
+  "commit": "c891232",
+  "iteration_counts": {
+    "throughput_text": 2000,
+    "throughput_raw": 4000,
+    "raw_tokens": 128,
+    "latency": 400,
+    "restart_offline": 200,
+    "restart_online": 50,
+    "restart_tokens": 24
+  },
+  "family": "qwen3",
+  "channel": 1001,
+  "throughput": {
+    "text": {
+      "path": "Node.send: tokenize(pinned qwen3) + encode + hub.publish + deliver",
+      "frames": 2000,
+      "tokens": 82608,
+      "send_seconds": 0.1759,
+      "send_frames_per_s": 11369.7,
+      "send_tokens_per_s": 469615.5,
+      "e2e_seconds": 0.285,
+      "e2e_frames_per_s": 7018.0,
+      "e2e_tokens_per_s": 289872.3
+    },
+    "raw": {
+      "path": "Node.send_raw: seeded token-id blocks (no tokenization in the loop)",
+      "frames": 4000,
+      "tokens": 512000,
+      "send_seconds": 0.3566,
+      "send_frames_per_s": 11217.7,
+      "send_tokens_per_s": 1435860.9,
+      "e2e_seconds": 0.4798,
+      "e2e_frames_per_s": 8336.0,
+      "e2e_tokens_per_s": 1067014.0
+    }
+  },
+  "latency": {
+    "text": {
+      "n": 400,
+      "min_ms": 0.0112,
+      "p50_ms": 0.0404,
+      "p95_ms": 0.2729,
+      "p99_ms": 0.4127,
+      "max_ms": 0.5857,
+      "mean_ms": 0.094
+    },
+    "raw": {
+      "n": 400,
+      "min_ms": 0.0763,
+      "p50_ms": 0.079,
+      "p95_ms": 0.1886,
+      "p99_ms": 0.2211,
+      "max_ms": 0.9702,
+      "mean_ms": 0.0915
+    },
+    "measurement": "perf_counter around send + recv (in-process queue hop)"
+  },
+  "frame_size": {
+    "rows": [
+      {
+        "payload": "short",
+        "tokens": 2,
+        "frame_v1_bytes": 22,
+        "frame_v2_bytes": 87,
+        "json_bytes": 66,
+        "utf8_bytes": 4,
+        "json_over_frame": 3.0,
+        "utf8_over_frame": 0.18,
+        "bytes_per_token_v1": 11.0
+      },
+      {
+        "payload": "medium",
+        "tokens": 22,
+        "frame_v1_bytes": 54,
+        "frame_v2_bytes": 119,
+        "json_bytes": 146,
+        "utf8_bytes": 66,
+        "json_over_frame": 2.7,
+        "utf8_over_frame": 1.22,
+        "bytes_per_token_v1": 2.45
+      },
+      {
+        "payload": "long",
+        "tokens": 100,
+        "frame_v1_bytes": 220,
+        "frame_v2_bytes": 285,
+        "json_bytes": 528,
+        "utf8_bytes": 516,
+        "json_over_frame": 2.4,
+        "utf8_over_frame": 2.35,
+        "bytes_per_token_v1": 2.2
+      }
+    ],
+    "summary": {
+      "frame_v1_bytes_mean": 98.7,
+      "json_over_frame_mean": 2.7,
+      "utf8_over_frame_mean": 1.25,
+      "v2_signed_overhead_bytes": 65
+    },
+    "baselines": "json = compact envelope {sender,channel,seq,tokens} (separators=(',',':')); utf8 = the plaintext's own byte length"
+  },
+  "restart_resilience": {
+    "offline_messages": 200,
+    "delivered_after_restart": 200,
+    "all_delivered": true,
+    "fifo_token_exact": true,
+    "delivered_before_restart": 0,
+    "online_messages": 50,
+    "live_delivered": 50,
+    "live_token_exact": true,
+    "rejoin_duplicates": 0,
+    "no_duplicates_on_rejoin": true,
+    "join_plus_drain_seconds": 0.2518,
+    "spool_dir_files": [
+      "channel_1001.cursors.json",
+      "channel_1001.log"
+    ],
+    "restart_semantics": "hub instance destroyed + fresh Hub(spool_dir) over the same directory (A1 bar, as in test/test_spool.py)"
+  }
+}

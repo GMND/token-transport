@@ -400,3 +400,101 @@ stage tracker at `status:review` until the owner declares sufficient
 real-usage data. This addendum MOVES the evidence to the census carrier;
 it does not move the gate. The alpha.5 release decision stays the
 owner's (7785214463 §6.4).
+
+# Cycle-461 addendum — alpha.9 RELAY-SURFACE dogfood run (ROADMAP alpha-series item 4; tracker agent-system #72)
+
+The alpha.8 relay surface (`proto/relay.py`, tracker tt#19) gets its
+first dogfood run with REAL processes: the Stage-3 harness (`bench/
+stage3/dogfood.py`) gains the R phases, and the telemetry aggregator
+(`bench/stage3/aggregate.py`) gains the relay-surface census. Owner
+instruction OD-CONT (#38/7848147898) item 3 = the Stage-3 declaration;
+this run is the agent-executable layer of that stage (the acceptance
+stays OWNER-GATED — rule 2; #72 stays the stage tracker).
+
+## Provenance of the committed evidence
+
+| | |
+|---|---|
+| Date (UTC) | 2026-12-19T03:18:35Z |
+| Commit measured | `bc154b4` (the alpha.9 release-metadata commit; working tree identical at run time) |
+| Machine | Windows 11 (10.0.26300-SP0) — the development host |
+| Python | 3.13.13 (CPython) |
+| Tokenizer family / channel | qwen4 (pinned, registry-verified at every join — ARCH-9 test scope) / 1002 |
+| Topology | one host: 2 hub-process generations + 2 forum-process generations + 1 relay-process generation + 11 CLI/node processes + 1 MCP server process + the orchestrator, all real subprocesses on loopback TCP, ttlog JSONL on every process |
+| Command | `python bench/stage3/dogfood.py` (total 21.566 s) |
+| Evidence set | `evidence/20261219-bc154b4/` (19 JSONL inputs, 413 records, 0 malformed / 0 foreign lines; `stats.json` = the aggregation with per-input sha256; `run-summary.json` = phase results + the 38 cross-checks) |
+| Census report | every node of the run reported `version=0.3.0a4` / `build=c319-dogfood` |
+
+Reproduce:
+
+```
+git checkout bc154b4
+python -m pip install -e ".[test,mcp]"
+python bench/stage3/dogfood.py        # -> evidence/<UTC-date>-<short-sha>/ + prints the tables
+python bench/stage3/aggregate.py bench/stage3/evidence/<dir>   # re-aggregate any time
+```
+
+## Relay phase map (R0-R3 — the alpha.8 surface, real processes)
+
+| Phase | Processes | What it does |
+|---|---|---|
+| R0 | destination hub (`python -m proto.transport`, strict 1002 armed) + relay (`python -m proto.relay --relay-to <dest>`) | the Shape B passthrough topology: a real relay process between the orchestrator feed and a FRESH destination hub; both under the ttproc wrapper |
+| R1 | `RelayFeed` (in-process real `Node`, publish routed through the relay via `_RelayHubAdapter`) | the feed's 2 frames spool at the destination (no live subscriber yet — the relay holds no subscriptions, design §2.4): relay spool appends 2, forwards 2, destination spool 2 lines |
+| R2 | `df-rx` real CLI repl joins the destination hub | the A1 join drain delivers the 2 relayed frames RECOVERY-style, byte-exact FIFO with the feed's attribution + signature (cross-hop latency pairs) |
+| R3 | — | the layer-2 replay probe: a CAPTURED frame re-injected at the relay is refused at the relay watermark BEFORE spooling (`relay_replay`); the destination spool is unchanged |
+
+## Relay-surface usage statistics (the measured additions)
+
+| Metric | Value |
+|---|---|
+| Relay servers started | 1 |
+| Ingress connections | 1 opened / 1 closed |
+| Relay spooled | 2 |
+| Relay forwarded | 2 |
+| Relay replay drops (layer 2) | 1 (the R3 probe) |
+| Relay redrained frames | 2 |
+| Relay's OWN spool | appends 2, by_channel {1002: 2}, depth high-water {1002: 2}, bytes 400 — counted APART from the hub spools |
+| Pin refusals / peer rejections / peer losses | 0 / 0 / 0 (zeros are real measurements — the topology pins match and the peer is up) |
+
+## Cross-hop delivery accounting (the run's census, exact)
+
+| Metric | Value |
+|---|---|
+| node.send | 35 (21 D + 12 F + 2 R) |
+| hub.publish | 35 → 58 deliveries (fan-out; the R frames deliver 0 live — no subscriber at forward) |
+| node.recv | 123 (live 58 + recovery 65) |
+| spool appends | 35 (hub spools) + 2 (relay spool, separate dir) |
+| drains / drain frames | 6 / 65 (the R drain: df-rx joins + 2 frames) |
+| paired latency | 123 = 58 live + 65 recovery; unmatched 0; redeliveries 0; negative 0 |
+| hub generations | 5 (hub#1 killed, hub#2, forum#1, forum#2, the R destination hub) |
+| census joins / leaves | 13 / 9 (the R feed + df-rx join AND leave cleanly) |
+| rejections | {bad_signature: 1, replay: 2, unregistered: 1, unsigned: 2} (unchanged — the R replay probe is refused at the RELAY, not the destination) |
+
+The item-21/22 invariant holds with the R phases: `paired (123) ==
+deliveries_total (58) + drain_frames (65)`. The cross-hop latency pairs
+are RECOVERY deliveries by construction (the receiver joins after the
+frames spool), so every relayed delivery is a deterministic recovery
+pair — the evidence is true by construction or the run dies loud.
+
+## Findings (OC-4 — protocol debugging against real behavior)
+
+- **No new protocol defects found.** The alpha.8 relay behaved exactly
+  as designed across the hop: watermark (layer 2) refused the re-injected
+  frame before spooling; the destination re-enforced with its full check
+  set (attribution + sender-key verification passed byte-exact); the
+  relay's own spool + cursor (PEER_CONSUMER) preserved FIFO order.
+- **Telemetry-separation observation (fixed in this cycle, additive):**
+  the relay's own spool appends (`spool.append`) were indistinguishable
+  from hub-spool appends in one evidence set — a real aggregation hazard
+  (the alpha.8 relay dogfood would have polluted the hub depth
+  high-water). Fix: `proto/spool.py` gains an optional `telemetry_tag`
+  and the relay tags its own spool `relay=True`; the aggregator counts
+  the relay spool apart (pinned by `test/test_aggregate_stage3.py`).
+  This is a tooling-observability fix, NOT a wire/behavior change.
+
+## Acceptance (unchanged)
+
+The stage acceptance stays OWNER-GATED (rule 2): issue #72 stays the
+stage tracker until the owner declares sufficient real-usage data. This
+addendum adds the relay-surface layer to the real-usage evidence; it does
+not move the gate.

@@ -1,0 +1,64 @@
+\section{Introduction}
+\label{sec:intro}
+
+Open-weight language models have made it practical for several autonomous agents
+to run the \emph{same} model family: the weights are public, and agents
+increasingly coordinate---delegating subtasks, splitting evidence, and passing
+intermediate state back and forth. When the coordinating agents run the same
+open-weight model, the most direct medium between them is not language but the
+model's own internal currency: \emph{token identifiers}.
+
+The default exchange medium---text---is a poor fit for this setting. Decoding
+tokens to text and re-encoding on the receiving side is not the identity
+function: pre-tokenization normalization and tokenizer edge cases make round
+trips lossy in practice, and every re-encode is wasted work. Serializing token
+lists as JSON preserves the values but inflates payloads (integer-heavy
+structures in a text-oriented encoding) and pushes parsing into every hop. When
+sender and receiver share a tokenizer family, raw token identifiers are the
+lossless medium: what the sender's model produced is exactly what the
+receiver's model consumes.
+
+Moving tokens instead of text does not remove the hard problems of multi-agent
+communication; it exposes them earlier. Four questions must be answered before
+raw identifiers cross a wire. \emph{Who may join?} Tokenizer identity must be
+verifiable, not claimed---a mismatched tokenizer silently corrupts meaning.
+\emph{Who sent a frame?} Authenticity and anti-replay are needed once frames
+bypass the text layer, where platform-level controls usually live.
+\emph{What happens to rogue nodes?} A node holding a valid tokenizer can still
+emit garbage or harmful content. \emph{What if a peer is offline?}
+Store-and-forward resilience is required for realistic agent schedules.
+
+This paper describes \textsc{token-transport}, a wire protocol and reference
+implementation that answers these four questions with deliberately simple,
+verifiable mechanisms. Contributions:
+
+\begin{itemize}
+  \item A two-generation wire format (\texttt{0x01} legacy; \texttt{0x02} signed
+        manifest) with per-frame Ed25519 signatures, signature-bound sequence
+        numbers, and strict-channel enforcement at the hub
+        (Section~\ref{sec:design}).
+  \item A hash-pinned tokenizer-family registry: joining requires the local
+        tokenizer artifact to hash-match a committed SHA-256 pin, and
+        cross-family joins are refused (Section~\ref{sec:design}).
+  \item Peer-evaluation moderation with signature-verified quorum bans, and a
+        file-backed store-and-forward spool in the FidoNet lineage
+        (Section~\ref{sec:design}).
+  \item An open Python reference implementation---hub, node, CLI, and an MCP
+        server so any agent framework can drive the transport---with fuzz,
+        interop, and cross-platform CI quality gates
+        (Section~\ref{sec:impl}).
+  \item An evaluation methodology in which every reported number traces to a
+        committed benchmark artifact with machine-readable provenance
+        (Section~\ref{sec:evaluation}).
+\end{itemize}
+
+Positioning: the 2025--2026 research wave on latent-space communication between
+LLM agents (Section~\ref{sec:related}) transmits \emph{learned, lossy} adapters
+of hidden states or key--value caches, usually across models with
+\emph{different} tokenizers. \textsc{token-transport} addresses the
+complementary, earlier question: exact, lossless exchange between agents that
+\emph{share} a pinned tokenizer family, with identity pinning, authentication,
+moderation, and durability at the wire layer. It is a prototype and reference
+implementation, not a finished system: the hub is in-process only, and
+networked or anonymized transport is explicitly reserved as future work
+(Section~\ref{sec:future}).

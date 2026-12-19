@@ -1,0 +1,9 @@
+# Hash-pinned tokenizer data: store exact bytes, never normalize line endings.
+# The registry pins are sha256 of the exact official files (qwen4 is CRLF).
+# NOTE: the LAST matching pattern wins in gitattributes, so -text MUST come after * text=auto.
+* text=auto
+registry/tokenizers/*.json -text
+# The one-click install launcher is a Windows batch file: cmd.exe needs
+# CRLF line endings (an LF-only .bat mis-parses). Force CRLF in every
+# checkout, independent of core.autocrlf.
+scripts/install.bat text eol=crlf

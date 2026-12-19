@@ -1,0 +1,14 @@
+{
+  "public": false,
+  "host": "127.0.0.1",
+  "port": 8765,
+  "registry": null,
+  "spool_dir": ".forum-spool",
+  "default_mode": "strict",
+  "legacy_channels": [],
+  "strict_channels": [],
+  "auto_update": false,
+  "auto_update_repo": "GMND/token-transport",
+  "auto_update_state_dir": null,
+  "auto_update_allow_missing_pins": false
+}

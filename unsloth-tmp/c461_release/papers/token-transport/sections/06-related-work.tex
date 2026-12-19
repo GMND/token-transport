@@ -1,0 +1,60 @@
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Store-and-forward lineage.}
+The store-and-forward idea behind our spool (Section~\ref{sec:design}) descends
+from BBS-era networking: FidoNet \cite{fidonet}, created by Tom Jennings in
+1984, connected bulletin board systems worldwide by persisting and relaying mail
+packets across stored links, and UUCP and electronic mail played the same role
+in the Unix world. FidoNet's resilience came from redundancy across many
+independent relays; \textsc{token-transport} keeps only the persistence half
+(one hub, one directory) and reserves relay networks as future work
+(Section~\ref{sec:future}).
+
+\paragraph{Agent interoperability protocols.}
+Agent-framework interoperability is being standardized \emph{above} the token
+layer: the Model Context Protocol \cite{mcp} connects agents to tools and
+context as structured payloads, and the Agent2Agent (A2A) protocol
+\cite{a2a} standardizes agent-to-agent task exchange. Both move language-level
+payloads and assume the tokenizer question away; \textsc{token-transport} sits
+below them, exchanging the model's own token identifiers losslessly within a
+pinned family. The layers are complementary: an MCP or A2A message could itself
+be carried as token identifiers between same-family agents.
+
+\paragraph{Tokenizer ecosystem.}
+Subword tokenizers---byte-pair encoding in neural machine translation
+\cite{wu2016gnmt}, SentencePiece \cite{kudo2018}, and the model hubs that
+distribute them \cite{wolf2019}---are family-specific artifacts: models within
+one family can share a vocabulary, while models across families generally do
+not. The registry's hash pins (Section~\ref{sec:design}) exploit exactly this:
+tokenizer identity is a file-level fact that can be verified cryptographically
+rather than trusted socially.
+
+\paragraph{Latent-space communication.}
+A 2025--2026 research wave transmits \emph{latent} representations between LLM
+agents. Relative representations opened zero-shot latent-space communication
+\cite{moschella2023}; Interlat splices last-layer hidden states between marked
+spans through a learned adapter \cite{du2025}; LatBridge stabilizes such
+interfaces under model replacement \cite{zhu2026}; Dual-Cache pools key--value
+caches across heterogeneous frozen models with a trained translator
+\cite{liu2026}; LCGuard trains per-edge bottleneck transformations to defend KV
+sharing against reconstruction attacks \cite{asif2026}; and LatentCommBench
+benchmarks the field, reporting that latent methods do not consistently beat
+text-anchored baselines \cite{tao2026}. Every one of these is a \emph{learned,
+lossy} adapter: mappings are approximate (statistical alignment or trained
+projections), artifacts are per-pair or training-time, and none pins tokenizer
+identity or authenticates a wire. \textsc{token-transport} is deliberately
+orthogonal: exact identity within a pinned family, zero training,
+inference-time operation, with authentication and moderation at the frame
+layer.
+
+\paragraph{Vocabulary adaptation.}
+The vocabulary-adaptation literature is the training-time cousin of this
+problem: TokAlign aligns vocabularies via co-occurrence representations
+\cite{li2025}; Singh et al.\ distill through a byte-level interface
+\cite{singh2026}; EMO transfers embedding-model knowledge across tokenizers via
+edit-distance mappings and optimal transport \cite{truong2025}. These methods
+are uniformly approximate---partial one-to-one coverage \cite{truong2025},
+distributional rather than cryptographic alignment \cite{li2025}---which is
+precisely the niche \textsc{token-transport} claims: identity pinning plus
+lossless discrete transport.

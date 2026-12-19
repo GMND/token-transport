@@ -1,0 +1,148 @@
+{
+ "provenance": {
+  "date_utc": "2026-12-15T05:51:11+00:00",
+  "commit_measured": "c8d5120",
+  "machine": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.13",
+  "command": "python bench/stage1/collect.py",
+  "topology": "one host: hub processes + CLI processes + chaos proxy, all real subprocesses on loopback TCP"
+ },
+ "p1": {
+  "hub_addr": "127.0.0.1:54348",
+  "mode": "strict",
+  "seconds": 0.141
+ },
+ "p2": {
+  "alice_node": "ev-alice",
+  "bob_node": "ev-bob",
+  "alice_pubkey": "284de2a9c8636756c156dba80e8a27dba9eeb09ed07c960801f02dfcd64de7c3",
+  "alice_to_bob": {
+   "count": 5,
+   "zero_loss": true,
+   "wire_sizes": [
+    102,
+    102,
+    102,
+    102,
+    102
+   ]
+  },
+  "bob_to_alice": {
+   "count": 3,
+   "zero_loss": true
+  },
+  "seconds": 1.825
+ },
+ "p3": {
+  "kill": "hard kill of hub#1 mid-session",
+  "probe_after_kill": "TransportError: connection to hub 127.0.0.1:54348 is closed",
+  "reconnect": "the CLI cannot reconnect (B3-(a): one join per connection, no auto-reconnect); post-restart sessions are fresh CLI processes \u2014 the A1 rejoin path"
+ },
+ "p4": {
+  "hub2_pid": 22332,
+  "hub2_addr": "127.0.0.1:54352",
+  "drained": 5,
+  "duplicates": 0,
+  "byte_exact": true,
+  "join_plus_drain_seconds": 0.857
+ },
+ "p5": {
+  "seed": 20261215,
+  "drop_deliver_p": 0.35,
+  "session": "isolated: fresh hub#3 process on a fresh spool (mirrors the CI test)",
+  "published": 10,
+  "received": 5,
+  "dropped": 5,
+  "dropped_seqs": [
+   1,
+   3,
+   4,
+   5,
+   6
+  ],
+  "received_seqs": [
+   2,
+   7,
+   8,
+   9,
+   10
+  ],
+  "fifo_among_arrivals": true,
+  "accounting": "received + dropped == published",
+  "seconds": 1.409
+ },
+ "findings": [
+  "F-257-1: no product path could make the CLI sign on a strict channel (Node's send view was never synced); join-time channel-mode sync added in proto/node.py.",
+  "F-257-2: HubClient kept the 10s connect timeout on the lifetime socket -- an idle reader thread died at 10s and healthy sessions reported 'connection closed'; the socket now goes blocking after the connect attempt (proto/transport.py)."
+ ],
+ "restart_table": [
+  [
+   "Live signed exchange (alice->bob / bob->alice)",
+   "5/5 + 3/3 byte-exact, zero loss"
+  ],
+  [
+   "Hub kill mid-session -> sender probe",
+   "TransportError envelope (loud; recorded in run-summary p3)"
+  ],
+  [
+   "Hub restart (independent process, same spool dir)",
+   "pid 21028 -> 22332, new port"
+  ],
+  [
+   "Delivered after restart + fresh-CLI join (FIFO drain)",
+   "5/5 byte-exact (cara, never subscribed on hub#1)"
+  ],
+  [
+   "Duplicates after rejoin",
+   "0"
+  ],
+  [
+   "Join + drain time after restart",
+   "0.857 s (incl. CLI start + tokenizer load + registry pin check)"
+  ],
+  [
+   "Spool files",
+   "channel_1002.log + channel_1002.cursors.json"
+  ]
+ ],
+ "chaos_table": [
+  [
+   "Seeded deliver-loss injection (real proxy process)",
+   "5 of 10 deliver lines dropped"
+  ],
+  [
+   "Accounting: received + dropped == published",
+   "5 + 5 == 10"
+  ],
+  [
+   "FIFO order among arrivals",
+   "exact (ascending seq)"
+  ],
+  [
+   "Gaps detectable via seq",
+   "yes \u2014 gaps == the realized drop log"
+  ],
+  [
+   "Duplicates",
+   "0"
+  ]
+ ],
+ "total_seconds": 4.526,
+ "evidence_files": [
+  "alice.jsonl",
+  "bob.jsonl",
+  "cara.jsonl",
+  "chaos-drops.jsonl",
+  "collector.jsonl",
+  "dave.jsonl",
+  "erin.jsonl",
+  "ev-alice.json",
+  "ev-bob.json",
+  "ev-cara.json",
+  "ev-dave.json",
+  "ev-erin.json",
+  "hub.jsonl",
+  "hub2.jsonl",
+  "hub3.jsonl"
+ ]
+}

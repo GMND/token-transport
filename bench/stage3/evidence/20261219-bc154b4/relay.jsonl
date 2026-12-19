@@ -1,0 +1,14 @@
+{"ts":"2026-12-19T03:18:47.205+00:00","event":"relay.server_started","level":"INFO","host":"127.0.0.1","port":0}
+{"ts":"2026-12-19T03:18:47.700+00:00","event":"relay.conn_open","level":"INFO","addr":"127.0.0.1:52251"}
+{"ts":"2026-12-19T03:18:47.714+00:00","event":"spool.append","level":"INFO","channel":1002,"index":0,"sender":"df-rfeed","seq":1,"bytes":200,"relay":true}
+{"ts":"2026-12-19T03:18:47.715+00:00","event":"relay.spooled","level":"INFO","channel":1002,"sender":"df-rfeed","seq":1,"index":0,"source":"client"}
+{"ts":"2026-12-19T03:18:47.732+00:00","event":"transport.connect","level":"INFO","addr":"127.0.0.1:52247"}
+{"ts":"2026-12-19T03:18:47.732+00:00","event":"relay.peer_connected","level":"INFO","addr":"127.0.0.1:52247"}
+{"ts":"2026-12-19T03:18:47.738+00:00","event":"relay.forwarded","level":"INFO","channel":1002,"sender":"df-rfeed","seq":1,"index":0}
+{"ts":"2026-12-19T03:18:47.738+00:00","event":"relay.redrained","level":"INFO","frames":1}
+{"ts":"2026-12-19T03:18:47.747+00:00","event":"spool.append","level":"INFO","channel":1002,"index":1,"sender":"df-rfeed","seq":2,"bytes":200,"relay":true}
+{"ts":"2026-12-19T03:18:47.748+00:00","event":"relay.spooled","level":"INFO","channel":1002,"sender":"df-rfeed","seq":2,"index":1,"source":"client"}
+{"ts":"2026-12-19T03:18:47.754+00:00","event":"relay.forwarded","level":"INFO","channel":1002,"sender":"df-rfeed","seq":2,"index":1}
+{"ts":"2026-12-19T03:18:47.754+00:00","event":"relay.redrained","level":"INFO","frames":1}
+{"ts":"2026-12-19T03:18:48.462+00:00","event":"relay.replay_drop","level":"WARNING","channel":1002,"sender":"df-rfeed","seq":1,"source":"client","watermark":2}
+{"ts":"2026-12-19T03:18:48.468+00:00","event":"relay.conn_close","level":"INFO","addr":"127.0.0.1:52251"}

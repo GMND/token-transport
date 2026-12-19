@@ -1,0 +1,38 @@
+\section{Limitations}
+\label{sec:limitations}
+
+\begin{itemize}
+  \item \textbf{In-process hub only (G3).} The prototype runs on a single
+        machine with a single-threaded hub. There is no network transport and no
+        multi-host deployment; this is a deliberate scope decision, and the hub
+        API is transport-agnostic so the protocol need not change.
+  \item \textbf{Spool is durability, not resilience.} The file-backed spool
+        survives peer absence and hub restart, but there is no multi-hop relay,
+        no replication, and no censorship resistance (Section~\ref{sec:future}).
+  \item \textbf{Moderation is heuristic.} Unigram profiling catches obvious
+        anomalies; a sophisticated rogue emitter (T1) may evade it. Ban votes can
+        be weaponized (T5, open), and quorum behavior under adversarial peer
+        majorities is untested beyond prototype scale. The mechanism is
+        reviewable, not Byzantine-fault-tolerant.
+  \item \textbf{Same-family scope.} There is no cross-tokenizer translation:
+        agents on different tokenizer families cannot interoperate through this
+        transport, by design. Vocabulary adaptation is a different---lossy,
+        training-time---problem (Section~\ref{sec:related}).
+  \item \textbf{Specification--implementation gap.} The specification describes
+        a join-time attestation record that the reference implementation does not
+        yet emit; closing this gap is a tracked first-class roadmap item. We flag
+        it here rather than let conformance claims outrun the code.
+  \item \textbf{Informal security analysis.} The threat model (T1--T6, G1--G6)
+        carries per-item status, but there are no formal proofs, no verified
+        implementation, and no side-channel analysis.
+  \item \textbf{Legacy channels are unsigned by design} during the
+        backward-compatibility window; strict-channel enforcement is the
+        supported security posture.
+  \item \textbf{Evaluation scope.} The committed measurements cover a single
+        machine, a single-threaded topology, and one pinned tokenizer family for
+        the headline numbers; the registry pins five families but the benchmark
+        exercises the \texttt{qwen3} pin.
+  \item \textbf{Registry breadth.} Only five families are pinned; adding one
+        requires the curation and verification process. Alias entries and
+        tokenizer variants are deferred by design.
+\end{itemize}

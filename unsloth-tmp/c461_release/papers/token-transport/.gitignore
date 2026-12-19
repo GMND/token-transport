@@ -1,0 +1,13 @@
+# LaTeX auxiliary files (tectonic keeps aux files in its cache; these cover
+# plain pdflatex/latexmk runs). paper.pdf IS committed (CI-built, see
+# .github/workflows/build-paper.yml) — do not ignore it.
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+_latexmk

@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ottp"
+version = "0.3.0a9"
+description = "Token-level transport for open-weight LLM agents: bit-exact token-ID exchange over a hash-pinned tokenizer-family registry"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "tokenizers>=0.20,<1",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+mcp = ["mcp>=2.3,<3"]
+
+[project.scripts]
+ottp = "proto.cli:main"
+ottp-mcp = "tt_mcp.server:main"
+
+[tool.setuptools]
+packages = ["proto", "tt_mcp"]
+
+# OD-ALLINONE-01 (#38 comment 7820652742) item 2.1 — the baseline registry ships
+# INSIDE the distribution: `ottp` resolves families, hash pins and the pinned
+# tokenizer files from package data, so an installed wheel needs no repo clone
+# and no network. The files under proto/_bundled/ are GENERATED from the pinned
+# tokenizer files (tools/build_bundled_registry.py); each payload is sha256-verified
+# against proto/_bundled/manifest.json before it is loaded.
+[tool.setuptools.package-data]
+proto = ["_bundled/*.json", "_bundled/*.gz"]
+
+[tool.ruff]
+# ROADMAP S3 — lint + docstring gate (`ruff check .` must exit 0 and run in CI).
+# line-length 88 = ruff default; repo style is ~72-79 cols so this is lenient:
+# only genuine outliers are flagged and they get fixed in code, not tuned away.
+line-length = 88
+target-version = "py310"  # matches [project] requires-python
+
+[tool.ruff.lint]
+# Conservative starting set; ratchet later (Cycle 225 tuning choices, documented
+# in the S3 commit):
+#  - E/F/W: pycodestyle + pyflakes + warnings (correctness/hygiene).
+#  - D: pydocstyle docstring rules ON (acceptance: "docstring rules on",
+#    "document every public function").
+select = ["E", "F", "W", "D"]
+ignore = [
+    # D203/D213 conflict with D211/D212; ruff auto-ignores one of each pair
+    # but warns. Modern Google style kept: no blank line before class (D211),
+    # summary on the first line (D212).
+    "D203",
+    "D213",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests document themselves via descriptive test names (pytest convention); the
+# "document every public function" acceptance applies to product code
+# (proto/, tt_mcp/, bench/, experiment/). Style rules (D2xx/D4xx) still apply
+# to the docstrings tests DO have.
+"test/*" = ["D100", "D101", "D102", "D103", "D104", "D106", "D107"]
+# Entry-point scripts bootstrap sys.path before importing proto/ so they run
+# with bare `python bench/bench.py` / `python experiment/run_experiment.py`
+# without an editable install; the imports legitimately follow that code.
+"bench/bench.py" = ["E402"]
+"experiment/run_experiment.py" = ["E402"]
+# Stage-1 evidence tooling (issue #69): same sys.path-bootstrap pattern as
+# bench/bench.py — the proto import legitimately follows that code.
+"bench/stage1/*.py" = ["E402"]
