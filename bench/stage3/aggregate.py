@@ -21,6 +21,15 @@ statistic classes of ROADMAP v3 Stage 3 (OC-4) WITH provenance:
                        and leaves per channel, the reported version/build
                        of every node (owner instruction 7784316117 §2;
                        "unknown" = a node that reported neither)
+  * relay            — the alpha.8 relay surface (proto/relay.py): servers
+                       started, ingress client connections, spooled /
+                       forwarded / replay-dropped / pin-refused /
+                       peer-rejected / peer-lost events, redrained frames,
+                       and the relay's OWN spool (spool.append events from
+                       the relay process — a SEPARATE spool dir, counted
+                       separately from the hub spools; its peer-link drains
+                       log no spool.drain event by design, relay.forwarded
+                       is the drain counter)
 
 Discipline (ROADMAP A3 / RESULTS.md): every number printed comes from the
 input files, and the ``--json`` record carries provenance — command, commit
@@ -159,6 +168,7 @@ def aggregate(records):
         "rejections": {},
         "spool": {},
         "node_census": {},
+        "relay": {},
     }
     by_event = Counter()
     by_level = Counter()
@@ -198,6 +208,19 @@ def aggregate(records):
     forum_stops = 0
     policy_events = Counter()      # default_mode -> count
     forum_channels = Counter()     # registry channel -> count
+    relay_server_started = 0
+    relay_conn_open = 0
+    relay_conn_close = 0
+    relay_spooled = 0
+    relay_forwarded = 0
+    relay_replay_drop = 0
+    relay_pin_refused = Counter()   # reason -> count
+    relay_peer_rejected = Counter()  # reason -> count
+    relay_peer_lost = 0
+    relay_redrained_frames = 0
+    relay_spool_appends = Counter()  # channel -> relay-side appends
+    relay_spool_bytes = 0
+    relay_depth_hw = Counter()       # channel -> max(index)+1 (relay spool)
 
     for rec in records:
         ev = rec.get("event")
@@ -273,14 +296,14 @@ def aggregate(records):
             r[ev] = r.get(ev, 0) + 1
 
         # -- spool ---------------------------------------------------------
-        elif ev == "spool.append":
+        elif ev == "spool.append" and rec.get("relay") is not True:
             ch = rec.get("channel")
             spool_appends[ch] += 1
             spool_bytes += int(rec.get("bytes", 0))
             idx = rec.get("index")
             if isinstance(idx, int):
                 depth_hw[ch] = max(depth_hw[ch], idx + 1)
-        elif ev == "spool.drain":
+        elif ev == "spool.drain" and rec.get("relay") is not True:
             drains += 1
             drain_frames += int(rec.get("frames", 0))
             drain_by_node[rec.get("node_id")] += 1
@@ -304,6 +327,38 @@ def aggregate(records):
             policy_events[rec.get("default_mode")] += 1
             for ch in rec.get("registry_channels") or []:
                 forum_channels[ch] += 1
+
+        # -- relay surface (alpha.8 proto/relay.py telemetry) --------------
+        if ev == "relay.server_started":
+            relay_server_started += 1
+        elif ev == "relay.conn_open":
+            relay_conn_open += 1
+        elif ev == "relay.conn_close":
+            relay_conn_close += 1
+        elif ev == "relay.spooled":
+            relay_spooled += 1
+        elif ev == "relay.forwarded":
+            relay_forwarded += 1
+        elif ev == "relay.replay_drop":
+            relay_replay_drop += 1
+        elif ev == "relay.pin_refused":
+            relay_pin_refused[rec.get("reason")] += 1
+        elif ev == "relay.peer_rejected":
+            relay_peer_rejected[rec.get("reason")] += 1
+        elif ev == "relay.peer_lost":
+            relay_peer_lost += 1
+        elif ev == "relay.redrained":
+            relay_redrained_frames += int(rec.get("frames", 0))
+        elif ev == "spool.append" and rec.get("relay") is True:
+            # The relay's OWN spool (proto/relay.py tags its appends
+            # relay=True) — a SEPARATE spool dir from the hub spools, so
+            # its appends/depth are counted apart from the hub census.
+            ch = rec.get("channel")
+            relay_spool_appends[ch] += 1
+            relay_spool_bytes += int(rec.get("bytes", 0))
+            idx = rec.get("index")
+            if isinstance(idx, int):
+                relay_depth_hw[ch] = max(relay_depth_hw[ch], idx + 1)
 
     stats["census"]["by_event"] = dict(sorted(by_event.items()))
     stats["census"]["by_level"] = dict(sorted(by_level.items()))
@@ -457,6 +512,32 @@ def aggregate(records):
                  "(forum-surface dogfooding, issue #73); zero on a run "
                  "without forum processes"),
     }
+    stats["relay"] = {
+        "servers_started": relay_server_started,
+        "ingress_conns": {"opened": relay_conn_open,
+                          "closed": relay_conn_close},
+        "spooled": relay_spooled,
+        "forwarded": relay_forwarded,
+        "replay_dropped": relay_replay_drop,
+        "pin_refused_by_reason": dict(sorted(
+            relay_pin_refused.items(), key=lambda kv: str(kv[0]))),
+        "peer_rejected_by_reason": dict(sorted(
+            relay_peer_rejected.items(), key=lambda kv: str(kv[0]))),
+        "peer_lost": relay_peer_lost,
+        "redrained_frames": relay_redrained_frames,
+        "spool": {
+            "appends": sum(relay_spool_appends.values()),
+            "by_channel": {str(k): v for k, v in sorted(
+                relay_spool_appends.items(), key=lambda kv: str(kv[0]))},
+            "depth_high_water": {str(k): v for k, v in sorted(
+                relay_depth_hw.items(), key=lambda kv: str(kv[0]))},
+            "bytes_total": relay_spool_bytes,
+        },
+        "note": ("relay.* event census (alpha.8 relay surface, proto/"
+                 "relay.py); the relay's OWN spool is counted apart from "
+                 "the hub spools (spool.append relay=True records only); "
+                 "zero on a run without relay processes"),
+    }
     stats["spool"] = {
         "appends": sum(spool_appends.values()),
         "by_channel": {str(k): v for k, v in sorted(
@@ -594,6 +675,29 @@ def render_report(stats):
         add(f"- forum started {fo['starts']}x / stopped {fo['stops']}x")
         add(f"- policy events by default_mode: {fo['policy_events_by_mode']}")
         add(f"- registry channels seen: {fo['registry_channels_seen']}")
+    rl = stats.get("relay")
+    if rl and (rl["servers_started"] or rl["spooled"] or rl["forwarded"]
+               or rl["replay_dropped"] or rl["peer_rejected_by_reason"]
+               or rl["pin_refused_by_reason"]):
+        add("")
+        add("## Relay surface (alpha.8)")
+        add("")
+        add(f"- relay servers started: {rl['servers_started']}")
+        ic = rl["ingress_conns"]
+        add(f"- ingress connections: {ic['opened']} opened /"
+            f" {ic['closed']} closed")
+        add(f"- spooled: {rl['spooled']}   forwarded: {rl['forwarded']}")
+        add(f"- replay drops (layer 2): {rl['replay_dropped']}")
+        add(f"- pin refusals: {rl['pin_refused_by_reason']}")
+        add(f"- peer rejections (destination re-enforcement):"
+            f" {rl['peer_rejected_by_reason']}")
+        add(f"- peer losses (unreachable egress): {rl['peer_lost']}")
+        add(f"- redrained frames: {rl['redrained_frames']}")
+        rs = rl["spool"]
+        add(f"- relay spool: appends={rs['appends']}"
+            f" by_channel={rs['by_channel']}"
+            f" depth high-water={rs['depth_high_water']}"
+            f" bytes={rs['bytes_total']}")
     return "\n".join(out)
 
 

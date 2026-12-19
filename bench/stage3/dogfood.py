@@ -83,18 +83,34 @@ _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402
+    Ed25519PrivateKey)
 from proto import ttlog                                   # noqa: E402
 from proto.framing import (VERSION, VERSION_V2, Frame,   # noqa: E402
                            decode_frame, encode_frame,
                            frame_v2_prefix)
 from proto.hub import StrictChannelError                # noqa: E402
+from proto.registry import Registry                      # noqa: E402
+from proto.relay import (RELAY_READY_PREFIX,             # noqa: E402
+                         RelayClient)
 from proto.transport import (READY_PREFIX, HubClient,    # noqa: E402
-                             parse_hub_addr)
+                             frame_to_wire_hex, parse_hub_addr)
 
 #: forum-server surface (issue #73 forum phases): the alpha product
 #: surface the owner installs/tests (proto/forum.py, Cycle-312)
 FORUM_READY = "forum listening on "
 FCH = 1003                        # the gpt-oss family channel (legacy probe)
+
+#: alpha.9 relay phases (ROADMAP alpha-series item 4): the alpha.8 relay
+#: surface (proto/relay.py, tracker tt#19) dogfooded with REAL processes.
+#: Shape B passthrough (docs/relay-design.md section 5): a real relay
+#: process between the orchestrator feed (the node-A side) and a FRESH
+#: destination hub process where the node-B CLI repl lives. R3's layer-2
+#: replay probe REUSES the frame already in flight (no seq-2 live burst):
+#: a replayed seq is refused at the relay watermark BEFORE spooling, so
+#: the destination-side census stays exact.
+R_MSGS = ["stage3 dogfood relay one across the hop",
+          "stage3 dogfood relay two across the hop"]
 
 #: ttproc wrapper (Stage-1 harness, reused: turns ttlog ON for a real
 #: module run) + pinned qwen4 tokenizer (ARCH-9 test scope)
@@ -222,7 +238,7 @@ def _reap():
     """Best-effort kill of every still-alive spawned process (atexit)."""
     for obj in _CHILDREN:
         try:
-            if isinstance(obj, Repl):
+            if isinstance(obj, (Repl, RelayFeed)):
                 obj.stop()
             elif obj.poll() is None:
                 obj.kill()
@@ -271,6 +287,61 @@ def kill_hub(proc):
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         pass
+
+
+def start_relay(relay_to, log, state_dir):
+    """Start the RELAY PROCESS via the ttproc wrapper; return (proc, addr).
+
+    The ready line is the relay's own ("relay listening on HOST:PORT");
+    the wrapper only turns ttlog ON. ``--relay-to`` is the alpha.8 opt-in
+    flag (REQUIRED — the relay does not run without it).
+    """
+    args = [sys.executable, str(TT), str(log), "proto.relay",
+            "--relay-to", relay_to, "--state-dir", str(state_dir)]
+    proc = subprocess.Popen(args, cwd=str(_REPO), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", env=_env())
+    line = proc.stdout.readline()
+    if not line.startswith(RELAY_READY_PREFIX):
+        err = proc.stderr.read()
+        proc.kill()
+        raise RuntimeError(f"relay did not start: {line!r} / {err[:400]}")
+    _CHILDREN.append(proc)
+    return proc, line.strip().split()[-1]
+
+
+def stop_relay(proc):
+    """Terminate a relay process (kill fallback); never raises."""
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def _wait_for_log(path, needle, min_count=1, timeout=8.0):
+    r"""Poll a JSONL log until ``needle`` appears >= ``min_count`` times.
+
+    The dest-hub ``hub.node_leave`` events for cleanly-closed R-phase
+    connections are logged by the hub's reader threads ASYNCHRONOUSLY
+    after the client closes — D5 aggregates right after the R phase, so
+    the phase waits for the leaves to be on disk (deterministic evidence,
+    no sleep-guessing). The needle is matched against the serialized
+    record (ttlog uses compact separators, so ``\"event\":\"...\"`` has
+    no space). Returns the log text either way; the caller's D5
+    cross-check is the real gate.
+    """
+    deadline = time.monotonic() + timeout
+    text = ""
+    while time.monotonic() < deadline:
+        p = Path(path)
+        text = p.read_text(encoding="utf-8") if p.exists() else ""
+        if text.count(needle) >= min_count:
+            return text
+        time.sleep(0.1)
+    return text
 
 
 def _forum_config(out_dir, name, **over):
@@ -393,6 +464,94 @@ class Repl:
             pass
 
 
+class _RelayHubAdapter:
+    """Duck-typed hub for the feed node: publish goes through the relay.
+
+    ``Node.send`` publishes to its ``hub`` object; this adapter routes that
+    publish to the RELAY process (wire-hex submit) while the node's
+    ``join``/``channel_mode`` stay on the destination ``HubClient`` (the
+    relay holds no subscriptions — delivery lives on the egress peer's
+    side, design section 2.4). No ``node.send`` telemetry is re-emitted
+    here: the relay forwards through the destination hub, which logs its
+    own ``hub.publish``; the feed's ``node.send`` was already logged by
+    ``Node.send`` itself.
+    """
+
+    def __init__(self, relay: RelayClient, dest: HubClient):
+        """Bind the adapter to one relay ingress client + dest client."""
+        self.relay = relay
+        self.dest = dest
+        #: every wire hex submitted through the relay (the replay probe
+        #: re-injects a captured frame — the design's threat model).
+        self.submissions: list[str] = []
+
+    def join(self, node_id, channel, public_key_hex, vocab_sha256=None,
+             node_version=None, build_id=None):
+        """Join the DESTINATION hub; return its live inbox queue."""
+        return self.dest.join(node_id, channel, public_key_hex,
+                              vocab_sha256=vocab_sha256,
+                              node_version=node_version, build_id=build_id)
+
+    def channel_mode(self, channel):
+        """Return the DESTINATION hub's mode for one channel."""
+        return self.dest.channel_mode(channel)
+
+    def publish(self, frame):
+        """Submit one decoded frame through the relay; return the result."""
+        wire = frame_to_wire_hex(frame)
+        self.submissions.append(wire)
+        return self.relay.relay_frame(wire)
+
+
+class RelayFeed:
+    """The node-A side of the alpha.8 relay topology (alpha.9 R phases).
+
+    One in-process ``Node`` (real identity, qwen4 tokenizer, the registry
+    pin) whose ``publish`` goes to the RELAY process over ``RelayClient``
+    (via ``_RelayHubAdapter``) instead of a hub, while its ``join`` /
+    ``channel_mode`` go to the destination hub over a separate
+    ``HubClient`` connection. The node's own ``node.send`` telemetry lands
+    in the orchestrator log, so the cross-hop latency pairs in D5.
+    """
+
+    def __init__(self, node_id: str, relay_addr: str, dest_addr: str):
+        """Build the feed: real Node + relay ingress + destination join."""
+        from tokenizers import Tokenizer
+
+        from proto.node import Node
+
+        identity = Ed25519PrivateKey.generate()
+        tokenizer = Tokenizer.from_file(str(QWEN4))
+        registry = Registry(REGISTRY)
+        fam = registry.family("qwen4")
+        assert fam.channel == CH, fam
+        self.relay = RelayClient.connect(*parse_hub_addr(relay_addr))
+        self.dest = HubClient.connect(*parse_hub_addr(dest_addr))
+        self.adapter = _RelayHubAdapter(self.relay, self.dest)
+        self.node = Node(node_id, "qwen4", tokenizer, identity,
+                         self.adapter, CH,
+                         vocab_sha256=fam.vocab_sha256,
+                         node_version=NODE_VERSION, build_id=NODE_BUILD)
+        self.node_id = node_id
+        _CHILDREN.append(self)
+
+    def send(self, msg: str) -> int:
+        """Send one text frame through the relay; return the wire size."""
+        return self.node.send(text=msg)
+
+    def relay_submit(self, wire_hex: str) -> dict:
+        """Submit one raw wire-hex frame through the relay (replay probe)."""
+        return self.relay.relay_frame(wire_hex)
+
+    def stop(self):
+        """Close the relay + destination clients; never raises."""
+        for client in (self.relay, self.dest):
+            try:
+                client.close()
+            except Exception:  # pragma: no cover - best-effort cleanup
+                pass
+
+
 def _check(msgs, expected, node_label, legacy=False):
     """Assert a drain matches the expected bursts byte-exact.
 
@@ -429,9 +588,13 @@ def _payload(result):
 #: during the D1/D2 live window (alice/bob/cara/df-mcp). Everything else is
 #: a live delivery. This makes len(live)==deliveries_total and
 #: len(recovery)==drain_frames exact cross-checks in D5.
-RECOVERY_RECEIVERS = {"df-erin", "df-frank", "df-mcp", "df-fb2", "df-fa2"}
+#: The alpha.9 R phases extend the classification: df-rx (the receiver that
+#: joins AFTER the relayed frames spooled) drains them as recovery
+#: deliveries; df-rfeed (the feed) never receives anything.
+RECOVERY_RECEIVERS = {"df-erin", "df-frank", "df-mcp", "df-fb2", "df-fa2",
+                      "df-rx"}
 RECOVERY_SENDERS = {"df-alice", "df-bob", "df-cara", "df-mcp", "df-fa",
-                    "df-fb"}
+                    "df-fb", "df-rfeed"}
 
 
 def _plan(d2_ran):
@@ -509,12 +672,33 @@ def _plan(d2_ran):
         # live nodes' subscriptions with it — those nodes get NO leave
         # event (alice/bob/cara on hub#1; fa on forum#1): the census
         # counts live nodes only, and a dead process logs nothing.
-        "census_joins": {str(CH): 11},       # hub#1 4 + hub#2 2 + forum#1 3 + forum#2 2
-        "census_leaves": 7,                  # 11 joins - the 4 killed-generation nodes
+        "census_joins": {str(CH): 11 + 2},   # + the R feed + df-rx joins
+        "census_leaves": 7 + 2,              # + the R feed + df-rx leaves
         "census_active_high_water": {str(CH): 4},   # hub#1 with df-mcp
         "census_version": NODE_VERSION,
         "census_build": NODE_BUILD,
-        "census_reported_nodes": 11,         # every join logged a version
+        "census_reported_nodes": 13,         # every join logged a version
+        # -- alpha.9 relay phases (ROADMAP alpha-series item 4) ------------
+        # R: the feed's 2 frames spool at the destination (no live
+        # subscriber yet); df-rx joins AFTER and drains them as recovery
+        # deliveries. The layer-2 replay probe is refused at the relay
+        # watermark BEFORE spooling (no extra destination records).
+        "r_sends": len(R_MSGS),             # df-rfeed 2 (node.send census)
+        "r_deliveries": 0,                  # no live subscriber at forward
+        "r_recvs": len(R_MSGS),             # df-rx drains 2 at join
+        "r_spool_appends": len(R_MSGS),     # destination-hub spool
+        "r_drains": 1,                      # df-rx join drain
+        "r_drain_frames": len(R_MSGS),
+        "r_latency_pairs": len(R_MSGS),     # all recovery (cross-hop)
+        "relay_servers": 1,                 # the relay process
+        "relay_ingress": {"opened": 1, "closed": 1},
+        "relay_spooled": len(R_MSGS),
+        "relay_forwarded": len(R_MSGS),
+        "relay_replay_dropped": 1,          # the R3 probe (layer 2)
+        "relay_redrained_frames": len(R_MSGS),
+        "relay_spool_appends": len(R_MSGS),  # relay's OWN spool
+        "relay_depth_high_water": {str(CH): len(R_MSGS)},
+        "hub_generations_r": 1,             # the destination hub
     }
 
 
@@ -671,9 +855,6 @@ def _phase_d3(out_dir, addr1, spool_dir, summary):
     garbage line must draw the malformed-JSON error response and the hub
     must survive it (status call afterwards).
     """
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey)
-
     host, port = parse_hub_addr(addr1)
     ctl = HubClient.connect(host, port)
     ids = [5, 6, 7]
@@ -999,6 +1180,117 @@ def _phase_f4(out_dir, summary, forum_spool_dir):
     _phase("f4_forum_restart", drained=len(exp_backlog))
 
 
+def _phase_r(out_dir, summary):
+    """R: the alpha.8 relay surface with REAL processes (alpha.9).
+
+    Shape B passthrough (docs/relay-design.md section 5): a real relay
+    process between the orchestrator feed (the node-A side) and a FRESH
+    destination hub process. The feed's frames spool at the destination
+    (the receiver joins AFTER — the relay holds no subscriptions, design
+    section 2.4); df-rx then drains them as RECOVERY deliveries, so every
+    relayed delivery is a deterministic recovery latency pair (the
+    cross-hop path: feed send -> relay spool -> forward -> dest spool ->
+    rx join drain). The layer-2 replay probe re-injects a CAPTURED frame
+    (the design's threat model): the relay watermark refuses it BEFORE
+    spooling, so the destination-side census stays exact.
+    """
+    relay_spool = out_dir / "relay-spool"
+    dest_spool = out_dir / "dest-spool"
+    # R0: destination hub (strict 1002 armed) + the relay process
+    hubr, addr_dest = start_hub(dest_spool, out_dir / "hubr.jsonl")
+    hr, pr = parse_hub_addr(addr_dest)
+    ctlr = HubClient.connect(hr, pr)
+    ctlr.set_channel_mode(CH, "strict")
+    assert ctlr.channel_mode(CH) == "strict"
+    relay, addr_relay = start_relay(addr_dest, out_dir / "relay.jsonl",
+                                    relay_spool)
+    summary["r0"] = {"dest_addr": addr_dest, "relay_addr": addr_relay,
+                     "dest_pid": hubr.pid, "relay_pid": relay.pid,
+                     "dest_spool": str(dest_spool),
+                     "relay_spool": str(relay_spool), "mode": "strict"}
+    _phase("r0_relay_setup", dest=addr_dest, relay=addr_relay)
+
+    # R1: the feed (node-A side) submits the two relayed frames; the
+    # relay spools + forwards each to the destination hub (no live
+    # subscriber yet -> the frames SPool there, deliveries=0).
+    feed = RelayFeed("df-rfeed", addr_relay, addr_dest)
+    for i, msg in enumerate(R_MSGS):
+        wire = feed.send(msg)
+        assert wire > 0, (msg, wire)
+    # the feed submitted exactly one wire hex per message (its adapter
+    # records every submission for the R3 replay probe)
+    assert len(feed.adapter.submissions) == len(R_MSGS)
+    # the frames are on the DESTINATION spool (relay spooled them; the
+    # peer link forwarded them; nothing was delivered to a live node)
+    dest_log = Path(dest_spool) / f"channel_{CH}.log"
+    lines = dest_log.read_text(encoding="ascii").splitlines()
+    assert len(lines) == len(R_MSGS), lines
+    # the relay's own spool + forward events (deterministic: the relay's
+    # submit path logs them synchronously before the response returns)
+    relay_log_text = _wait_for_log(out_dir / "relay.jsonl",
+                                   '"event":"relay.spooled"',
+                                   min_count=len(R_MSGS))
+    assert relay_log_text.count('"event":"relay.spooled"') >= len(R_MSGS)
+    assert relay_log_text.count('"event":"relay.forwarded"') >= len(R_MSGS)
+
+    # R2: df-rx joins the destination hub AFTER the frames spooled ->
+    # the A1 join drain delivers them RECOVERY-style, byte-exact FIFO.
+    rx = Repl(out_dir / "df-rx.jsonl", addr_dest, "df-rx")
+    rx.join(out_dir, "df-rx")
+    exp_r = _expected_burst("df-rfeed", R_MSGS)
+    _check(rx.recv(len(exp_r)), exp_r, "rx<-rfeed")
+    # attribution across the hop (design section 2.4): the frames carry
+    # the FEED's identity + the feed's signature, byte-exact.
+    sent_hex = feed.adapter.submissions[0]
+    sent_frame = decode_frame(bytes.fromhex(sent_hex))
+    rx_frame = decode_frame(bytes.fromhex(lines[0]))
+    assert rx_frame.sender == sent_frame.sender == "df-rfeed"
+    assert rx_frame.channel == CH and rx_frame.seq == sent_frame.seq
+    assert frame_to_wire_hex(rx_frame) == sent_hex
+
+    # R3: the layer-2 replay probe — re-inject a CAPTURED frame (the
+    # design's threat model). The relay watermark refuses it BEFORE
+    # spooling; the relay reports it as an ERROR (relay_replay).
+    try:
+        feed.relay_submit(sent_hex)
+    except ValueError as e:
+        assert "relay replay rejected" in str(e), str(e)
+    else:
+        raise AssertionError("replayed frame was ACCEPTED by the relay")
+    # the destination spool is unchanged (the replay never reached it)
+    lines_after = dest_log.read_text(encoding="ascii").splitlines()
+    assert len(lines_after) == len(R_MSGS), lines_after
+    # the relay logged the drop (layer 2, before spooling)
+    _wait_for_log(out_dir / "relay.jsonl", '"event":"relay.replay_drop"')
+
+    # teardown order matters for the census (every event lands on disk
+    # before D5 aggregates):
+    #   1. close the feed + rx (their client closes make the dest hub log
+    #      hub.node_leave asynchronously, AND the relay's serve() thread
+    #      logs relay.conn_close once the feed's ingress socket closes);
+    #   2. wait for BOTH dest-hub leaves AND the relay ingress conn_close
+    #      on disk (the D5 census is deterministic — no sleep-guessing);
+    #   3. stop the relay, then the dest hub.
+    feed.stop()
+    rx.stop()
+    ctlr.close()
+    _wait_for_log(out_dir / "hubr.jsonl",
+                  '"event":"hub.node_leave","channel":1002', min_count=2)
+    _wait_for_log(out_dir / "relay.jsonl", '"event":"relay.conn_close"')
+    stop_relay(relay)
+    stop_hub(hubr)
+    summary["r"] = {
+        "feed": "df-rfeed", "receiver": "df-rx",
+        "relay_frames": len(R_MSGS),
+        "dest_spool_lines": len(lines),
+        "replay_probe": "captured frame re-injected -> relay_replay "
+                        "(layer 2 watermark, before spooling)",
+        "attribution": "rx received the feed's frames byte-exact with "
+                       "the feed's (sender, channel, seq) + signature",
+    }
+    _phase("r_relay_hop", frames=len(R_MSGS))
+
+
 def _phase_d5(out_dir, summary, d2_ran):
     """D5: aggregate the run's telemetry + assert the expected census.
 
@@ -1025,37 +1317,44 @@ def _phase_d5(out_dir, summary, d2_ran):
 
     m, dl = stats["messages"], stats["delivery_latency"]
     rj, sp, ses = stats["rejections"], stats["spool"], stats["sessions"]
+    rl = stats["relay"]
     check("node_send == plan",
-          m["node_send"]["count"] == plan["node_send"] + plan["f_sends"],
+          m["node_send"]["count"] == (plan["node_send"] + plan["f_sends"]
+                                      + plan["r_sends"]),
           f"{m['node_send']['count']} == {plan['node_send']} + "
-          f"{plan['f_sends']}")
+          f"{plan['f_sends']} + {plan['r_sends']}")
     check("hub_publish == plan",
-          m["hub_publish"]["count"] == plan["node_send"] + plan["f_sends"],
+          m["hub_publish"]["count"] == (plan["node_send"] + plan["f_sends"]
+                                        + plan["r_sends"]),
           f"{m['hub_publish']['count']} == {plan['node_send']} + "
-          f"{plan['f_sends']}")
+          f"{plan['f_sends']} + {plan['r_sends']}")
     check("deliveries_total == plan",
           m["hub_publish"]["deliveries_total"]
-          == plan["deliveries"] + plan["f_deliveries"],
+          == (plan["deliveries"] + plan["f_deliveries"]
+              + plan["r_deliveries"]),
           f"{m['hub_publish']['deliveries_total']} == {plan['deliveries']} + "
-          f"{plan['f_deliveries']}")
+          f"{plan['f_deliveries']} + {plan['r_deliveries']}")
     check("node_recv == plan",
-          m["node_recv"]["count"] == plan["node_recv"] + plan["f_recvs"],
+          m["node_recv"]["count"] == (plan["node_recv"] + plan["f_recvs"]
+                                      + plan["r_recvs"]),
           f"{m['node_recv']['count']} == {plan['node_recv']} + "
-          f"{plan['f_recvs']}")
+          f"{plan['f_recvs']} + {plan['r_recvs']}")
     check("spool appends == plan",
-          sp["appends"] == plan["spool_appends"] + plan["f_spool_appends"],
+          sp["appends"] == (plan["spool_appends"] + plan["f_spool_appends"]
+                            + plan["r_spool_appends"]),
           f"{sp['appends']} == {plan['spool_appends']} + "
-          f"{plan['f_spool_appends']}")
+          f"{plan['f_spool_appends']} + {plan['r_spool_appends']}")
     check("depth high-water == plan",
           sp["depth_high_water"] == {"1002": plan["spool_appends"]},
           sp["depth_high_water"])
     check("drains == plan",
           (sp["drains"], sp["drain_frames"])
-          == (plan["drains"] + plan["f_spool_drains"],
-              plan["drain_frames"] + plan["f_drain_frames"]),
+          == (plan["drains"] + plan["f_spool_drains"] + plan["r_drains"],
+              plan["drain_frames"] + plan["f_drain_frames"]
+              + plan["r_drain_frames"]),
           f"{sp['drains']}/{sp['drain_frames']} == "
-          f"{plan['drains'] + plan['f_spool_drains']}/"
-          f"{plan['drain_frames'] + plan['f_drain_frames']}")
+          f"{plan['drains'] + plan['f_spool_drains'] + plan['r_drains']}/"
+          f"{plan['drain_frames'] + plan['f_drain_frames'] + plan['r_drain_frames']}")
     check("rejection reasons exact",
           rj["by_reason"] == {"bad_signature": 1, "replay": 2,
                               "unsigned": 2, "unregistered": 1},
@@ -1073,9 +1372,13 @@ def _phase_d5(out_dir, summary, d2_ran):
     # forum recovery pairs: the F-backlog drains (fb2 + fa2 each drain
     # the 10 backlog frames; every backlog frame was sent by df-fa/df-fb)
     f_recovery_pairs = plan["f_drain_frames"]
+    # the alpha.9 R phases add 2 recovery pairs (df-rx drains the feed's
+    # 2 relayed frames at its join — cross-hop recovery deliveries)
+    r_recovery_pairs = plan["r_latency_pairs"]
     check("latency accounting exact",
           dl["paired"] == (plan["live_pairs"] + plan["recovery_pairs"]
-                           + f_recovery_pairs + plan["f_latency_pairs"])
+                           + f_recovery_pairs + plan["f_latency_pairs"]
+                           + r_recovery_pairs)
           and dl["unmatched_sends"] == 0 and dl["redeliveries"] == 0
           and dl["negative_excluded"] == 0,
           f"paired={dl['paired']} unmatched={dl['unmatched_sends']} "
@@ -1093,9 +1396,10 @@ def _phase_d5(out_dir, summary, d2_ran):
           len(live) == plan["live_pairs"] + plan["f_latency_pairs"],
           f"{len(live)} == {plan['live_pairs']} + {plan['f_latency_pairs']}")
     check("recovery pairs == drain_frames",
-          len(recovery) == plan["recovery_pairs"] + f_recovery_pairs,
+          len(recovery) == (plan["recovery_pairs"] + f_recovery_pairs
+                            + r_recovery_pairs),
           f"{len(recovery)} == {plan['recovery_pairs']} + "
-          f"{f_recovery_pairs}")
+          f"{f_recovery_pairs} + {r_recovery_pairs}")
     live_lats = sorted(p["latency_s"] for p in live)
     rec_lats = sorted(p["latency_s"] for p in recovery)
     check("live deliveries fast (p95 < 30 s)",
@@ -1111,28 +1415,36 @@ def _phase_d5(out_dir, summary, d2_ran):
           fo["policy_events_by_mode"] == plan["forum_policy_modes"],
           fo["policy_events_by_mode"])
     check("forum sends == plan",
-          m["node_send"]["count"] == plan["node_send"] + plan["f_sends"],
+          m["node_send"]["count"] == (plan["node_send"] + plan["f_sends"]
+                                      + plan["r_sends"]),
           f"{m['node_send']['count']} == "
-          f"{plan['node_send']} + {plan['f_sends']}")
+          f"{plan['node_send']} + {plan['f_sends']} + {plan['r_sends']}")
     check("forum deliveries == plan",
           m["hub_publish"]["deliveries_total"]
-          == plan["deliveries"] + plan["f_deliveries"],
+          == (plan["deliveries"] + plan["f_deliveries"]
+              + plan["r_deliveries"]),
           f"{m['hub_publish']['deliveries_total']} == "
-          f"{plan['deliveries']} + {plan['f_deliveries']}")
+          f"{plan['deliveries']} + {plan['f_deliveries']} + "
+          f"{plan['r_deliveries']}")
     check("forum spool appends == plan",
-          sp["appends"] == plan["spool_appends"] + plan["f_spool_appends"],
+          sp["appends"] == (plan["spool_appends"] + plan["f_spool_appends"]
+                            + plan["r_spool_appends"]),
           f"{sp['appends']} == {plan['spool_appends']} + "
-          f"{plan['f_spool_appends']}")
+          f"{plan['f_spool_appends']} + {plan['r_spool_appends']}")
     # (the forum spool is a SEPARATE directory — its indices are their own
     #  space; the aggregator's per-channel depth high-water is max(index)+1
     #  across all files, so the D-phase check above already covers it)
     check("forum drains == plan",
-          sp["drains"] == plan["drains"] + plan["f_spool_drains"],
-          f"{sp['drains']} == {plan['drains']} + {plan['f_spool_drains']}")
+          sp["drains"] == (plan["drains"] + plan["f_spool_drains"]
+                           + plan["r_drains"]),
+          f"{sp['drains']} == {plan['drains']} + {plan['f_spool_drains']} + "
+          f"{plan['r_drains']}")
     check("forum drain frames == plan",
-          sp["drain_frames"] == plan["drain_frames"] + plan["f_drain_frames"],
+          sp["drain_frames"] == (plan["drain_frames"]
+                                 + plan["f_drain_frames"]
+                                 + plan["r_drain_frames"]),
           f"{sp['drain_frames']} == {plan['drain_frames']} + "
-          f"{plan['f_drain_frames']}")
+          f"{plan['f_drain_frames']} + {plan['r_drain_frames']}")
     # (the combined rejection census is asserted by "rejection reasons
     #  exact" above — D3's 4 + F2's 2; the F2 contribution is replay +1
     #  and unsigned +1)
@@ -1142,13 +1454,14 @@ def _phase_d5(out_dir, summary, d2_ran):
           f"{rj.get('node.recv_timeout', 0)} == {plan['recv_timeouts']} + "
           f"{plan['f_timeouts']}")
     exp_nodes_f = exp_nodes | {"df-fa", "df-fb", "df-fc", "df-fb2",
-                               "df-fa2"}
-    check("node set exact (with forum)",
+                               "df-fa2", "df-rfeed", "df-rx"}
+    check("node set exact (with forum + relay)",
           set(ses["nodes"]) == exp_nodes_f, sorted(ses["nodes"]))
     check("hub generations == plan",
-          ses.get("hub_generations") == plan["hub_generations"] + 2,
+          ses.get("hub_generations") == (plan["hub_generations"] + 2
+                                         + plan["hub_generations_r"]),
           f"{ses.get('hub_generations')} == {plan['hub_generations']} + 2 "
-          "(forum#1 + forum#2)")
+          "(forum#1 + forum#2) + 1 (the R destination hub)")
     # -- hub active-node census (owner instruction 7784316117 §2; item 26
     #    re-measurement): the census telemetry of the run is exact too ----
     nc = stats["node_census"]
@@ -1158,13 +1471,13 @@ def _phase_d5(out_dir, summary, d2_ran):
     check("census leaves == plan",
           nc["leaves"] == plan["census_leaves"],
           f"{nc['leaves']} == {plan['census_leaves']} "
-          "(11 joins - the 4 nodes of the HARD-killed generations)")
+          "(13 joins - the 4 nodes of the HARD-killed generations)")
     check("census active high-water == plan",
           nc["active_high_water"] == plan["census_active_high_water"],
           f"{nc['active_high_water']} == "
           f"{plan['census_active_high_water']}")
     check("census versions exact",
-          nc["versions_reported"] == {plan["census_version"]: 11},
+          nc["versions_reported"] == {plan["census_version"]: 13},
           nc["versions_reported"])
     check("census every node reported the pinned build",
           all(info["build"] == plan["census_build"]
@@ -1180,6 +1493,32 @@ def _phase_d5(out_dir, summary, d2_ran):
           f"paired={dl['paired']} == deliveries "
           f"{m['hub_publish']['deliveries_total']} + drain_frames "
           f"{sp['drain_frames']}")
+    # -- alpha.9 relay-surface census: exact, asserted --------------------
+    check("relay servers == plan",
+          rl["servers_started"] == plan["relay_servers"],
+          f"{rl['servers_started']} == {plan['relay_servers']}")
+    check("relay ingress conns == plan",
+          rl["ingress_conns"] == plan["relay_ingress"],
+          f"{rl['ingress_conns']} == {plan['relay_ingress']}")
+    check("relay spooled == plan",
+          rl["spooled"] == plan["relay_spooled"],
+          f"{rl['spooled']} == {plan['relay_spooled']}")
+    check("relay forwarded == plan",
+          rl["forwarded"] == plan["relay_forwarded"],
+          f"{rl['forwarded']} == {plan['relay_forwarded']}")
+    check("relay replay drops == plan",
+          rl["replay_dropped"] == plan["relay_replay_dropped"],
+          f"{rl['replay_dropped']} == {plan['relay_replay_dropped']}")
+    check("relay redrained frames == plan",
+          rl["redrained_frames"] == plan["relay_redrained_frames"],
+          f"{rl['redrained_frames']} == {plan['relay_redrained_frames']}")
+    check("relay spool appends == plan",
+          rl["spool"]["appends"] == plan["relay_spool_appends"],
+          f"{rl['spool']['appends']} == {plan['relay_spool_appends']}")
+    check("relay spool depth high-water == plan",
+          rl["spool"]["depth_high_water"] == plan["relay_depth_high_water"],
+          f"{rl['spool']['depth_high_water']} == "
+          f"{plan['relay_depth_high_water']}")
 
     summary["d5"] = {
         "checks": checks,
@@ -1286,6 +1625,9 @@ def main():
     _phase_f2(out_dir, addrf, summary)
     _phase_f3(out_dir, forum1, fa, fb, fc, summary)
     _phase_f4(out_dir, summary, forum_spool)
+
+    # -- R: the alpha.8 relay surface (alpha.9; ROADMAP alpha-series 4) --
+    _phase_r(out_dir, summary)
 
     # -- D5: aggregate + cross-checks + summary
     _phase_d5(out_dir, summary, d2_ran)
