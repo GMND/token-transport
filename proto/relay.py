@@ -136,10 +136,15 @@ def is_loopback(addr: str) -> bool:
 
 
 def _loopback_or_raise(label: str, addr: str) -> str:
-    """Validate one address for loopback-only operation; raise otherwise."""
+    """Validate one address for loopback-only operation; raise otherwise.
+
+    The refusal message stays ASCII: it is operator-facing text that can
+    cross a subprocess pipe on any code page (the Windows cp1252 stderr
+    cannot carry a non-ASCII byte without a decode error).
+    """
     if not is_loopback(addr):
         raise RelayError(
-            f"{label} {addr!r} is not a loopback address — the alpha.8 "
+            f"{label} {addr!r} is not a loopback address -- the alpha.8 "
             "relay is loopback/dual-port only (OD-CONT item 3; no public "
             "deployment)")
     return addr

@@ -181,6 +181,7 @@ class TestLoopbackOnly:
              "--state-dir", str(tmp_path / "state")],
             cwd=str(REPO), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         out, err = proc.communicate(timeout=30)
         assert proc.returncode != 0
@@ -193,6 +194,7 @@ class TestLoopbackOnly:
              "--host", "0.0.0.0", "--state-dir", str(tmp_path / "state")],
             cwd=str(REPO), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         out, err = proc.communicate(timeout=30)
         assert proc.returncode != 0
@@ -202,8 +204,9 @@ class TestLoopbackOnly:
         """The opt-in flag is required: no --relay-to -> usage error."""
         proc = subprocess.run(
             [sys.executable, "-m", "proto.relay"],
-            cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
-            timeout=30,
+            cwd=str(REPO), capture_output=True, text=True,
+            encoding="utf-8", timeout=30,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         assert proc.returncode != 0
         assert "--relay-to" in proc.stderr
