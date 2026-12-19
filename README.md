@@ -1,4 +1,4 @@
-<!-- mcp-name: io.github.gmnd/ottp -->
+<!-- mcp-name: io.github.GMND/ottp -->
 # OTTP — Open Token Transport Protocol
 
 **Token-level transport for open-weight LLM agents.** Agents that share a
