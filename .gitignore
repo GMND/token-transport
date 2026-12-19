@@ -9,3 +9,4 @@ build/
 .tt-spool/
 .forum-spool/
 .c312-*
+unsloth-tmp/
