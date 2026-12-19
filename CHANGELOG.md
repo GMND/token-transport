@@ -13,6 +13,43 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
+## [0.3.0-alpha.10] — 2026-12-19 (beta-candidate; release-process fixes; tracker agent-system #87)
+
+### Fixed
+
+- **Pin-asset regression closed (finding F-c462-1; agent-system #85
+  checklist item 5):** the `ottp-update.sha256` asset carries BOTH the
+  wheel and the sdist line again (alpha.5-alpha.8 shape). The alpha.9
+  pin asset had pinned the wheel only; the updater was unaffected
+  (`pick_artifact` prefers the wheel and requires a pin entry for the
+  artifact it picks), but the release process now pins both artifacts
+  at every cut from alpha.10 on (`docs/auto-update.md` aligned).
+
+### Changed
+
+- **Beta-candidate cut (ROADMAP Stage-5 B3 surface; #85 proposal
+  increment 4; tracker agent-system #87):** the product surface is
+  FROZEN at the alpha.9 surface — no protocol change, no new deployment
+  modes, no product-code change. Release metadata + docs only: this
+  version bump, the release-instructions header/version block, and the
+  wheel citations refreshed `0.3.0a9` -> `0.3.0a10`. The beta itself
+  (`0.3.0b1` on PyPI) stays behind the owner go/no-go (OI-5/#36); the
+  first `v0.3.0b1` tag happens only after it.
+
+### Verified
+
+- Clean-environment acceptance on the INSTALLED wheel (the c451 harness
+  pattern; tracker agent-system #87 item 3): fresh venv, the released
+  wheel only (deps + mcp extra; no clone, no PYTHONPATH); the local hub
+  daemon up; MCP round-trips GREEN; the spool survives a hub restart.
+- Published-artifact verification: every release asset re-downloaded;
+  wheel digest == pin asset == build-time; the pin asset carries both
+  lines; fresh-venv install of the re-downloaded wheel GREEN; both CLIs
+  exit 0; every workflow run on the tag sha checked (C258/C315).
+- Behaviour tests UNCHANGED at 410 tests + 33 subtests (verified with
+  `pytest --collect-only`: 411 collected items incl. the 1 skipped;
+  +0 since alpha.9 — release-process + docs only).
+
 ## [0.3.0-alpha.9] — 2026-12-19 (statistics + dogfood; owner instruction OD-CONT #38/7848147898 item 3)
 
 ### Added
