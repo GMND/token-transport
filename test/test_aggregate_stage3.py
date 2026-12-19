@@ -352,6 +352,86 @@ class TestForum:
         assert "{'legacy': 1}" in report
 
 
+class TestRelayCensus:
+    """Relay-surface census (alpha.9, ROADMAP alpha-series item 4).
+
+    The aggregator censuses the alpha.8 relay telemetry (``relay.*``
+    events + the relay's OWN spool appends, tagged ``relay=True``): the
+    relay's spool is counted APART from the hub spools (a separate
+    directory), and every counter is zero on a run without relay
+    processes.
+    """
+
+    RELAY_RECORDS = [
+        _rec(60.0, "relay.server_started", host="127.0.0.1", port=9001),
+        _rec(60.1, "relay.conn_open", addr="127.0.0.1:51000"),
+        _rec(60.2, "relay.spooled", channel=1002, sender="feed", seq=1,
+             index=0, source="client"),
+        _rec(60.3, "spool.append", channel=1002, index=0, sender="feed",
+             seq=1, bytes=200, relay=True),
+        _rec(60.4, "relay.forwarded", channel=1002, sender="feed", seq=1,
+             index=0),
+        _rec(60.5, "relay.spooled", channel=1002, sender="feed", seq=2,
+             index=1, source="client"),
+        _rec(60.6, "spool.append", channel=1002, index=1, sender="feed",
+             seq=2, bytes=200, relay=True),
+        _rec(60.7, "relay.forwarded", channel=1002, sender="feed", seq=2,
+             index=1),
+        _rec(60.8, "relay.replay_drop", level="WARNING", channel=1002,
+             sender="feed", seq=1, source="client", watermark=2),
+        _rec(60.9, "relay.redrained", frames=2),
+        _rec(61.0, "relay.conn_close", addr="127.0.0.1:51000"),
+    ]
+
+    def test_relay_census_counts(self):
+        stats = agg.aggregate(self.RELAY_RECORDS)
+        rl = stats["relay"]
+        assert rl["servers_started"] == 1
+        assert rl["ingress_conns"] == {"opened": 1, "closed": 1}
+        assert rl["spooled"] == 2
+        assert rl["forwarded"] == 2
+        assert rl["replay_dropped"] == 1
+        assert rl["redrained_frames"] == 2
+        assert rl["peer_lost"] == 0
+        assert rl["pin_refused_by_reason"] == {}
+        assert rl["peer_rejected_by_reason"] == {}
+        # the relay's OWN spool is counted apart from the hub spools
+        assert rl["spool"]["appends"] == 2
+        assert rl["spool"]["by_channel"] == {"1002": 2}
+        assert rl["spool"]["depth_high_water"] == {"1002": 2}
+        assert rl["spool"]["bytes_total"] == 400
+
+    def test_relay_spool_appends_do_not_pollute_the_hub_census(self):
+        # the fixture carries TWO hub spool appends (happy path) + TWO
+        # relay-tagged ones; the hub census must see only the hub two
+        stats = agg.aggregate(_happy_path_records() + self.RELAY_RECORDS)
+        assert stats["spool"]["appends"] == 2
+        assert stats["spool"]["bytes_total"] == 240 + 236
+        assert stats["relay"]["spool"]["appends"] == 2
+        # a relay-tagged DRAIN (none in the fixture) would also stay out
+        assert stats["spool"]["drains"] == 1
+
+    def test_relay_census_zero_without_relay_processes(self):
+        stats = agg.aggregate(_happy_path_records())
+        rl = stats["relay"]
+        assert rl["servers_started"] == 0
+        assert rl["ingress_conns"] == {"opened": 0, "closed": 0}
+        assert rl["spooled"] == 0
+        assert rl["forwarded"] == 0
+        assert rl["replay_dropped"] == 0
+        assert rl["spool"]["appends"] == 0
+        # the report skips the relay section when empty
+        assert "## Relay surface" not in agg.render_report(stats)
+
+    def test_relay_report_section_renders(self):
+        report = agg.render_report(agg.aggregate(self.RELAY_RECORDS))
+        assert "## Relay surface (alpha.8)" in report
+        assert "relay servers started: 1" in report
+        assert "spooled: 2   forwarded: 2" in report
+        assert "replay drops (layer 2): 1" in report
+        assert "redrained frames: 2" in report
+
+
 class TestNodeCensusAggregation:
     """Node-census aggregation (owner instruction 7784316117 §2, items 8-10).
 

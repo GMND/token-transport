@@ -13,6 +13,30 @@ version in `pyproject.toml` tracks the release line (`0.3.0a2`, PEP 440);
 the `0.2.0` metadata through alpha.1 was documented-intentional (Scheme A,
 ROADMAP v3 Stage 2 — issue #71).
 
+## [Unreleased]
+
+### Added
+
+- **alpha.9 statistics + dogfood (ROADMAP alpha-series item 4; owner
+  instruction OD-CONT #38/7848147898 item 3 = the Stage-3 declaration;
+  agent-system #72):** the Stage-3 dogfood harness now dogfoods the
+  alpha.8 relay surface with REAL processes — `bench/stage3/dogfood.py`
+  gains the R phases (a real relay process between an orchestrator feed
+  and a fresh destination hub; the feed's frames spool at the destination
+  and a receiver drains them cross-hop; a layer-2 replay probe re-injects
+  a captured frame, refused at the relay watermark before spooling).
+  `bench/stage3/aggregate.py` gains the relay-surface census (relay
+  servers, ingress connections, spooled/forwarded/replay-dropped/
+  redrained counters, and the relay's OWN spool counted apart from the
+  hub spools). `proto/spool.py` gains an optional `telemetry_tag`
+  (additive; the relay tags its own spool appends `relay=True` so the
+  aggregator can tell them apart) and `proto/relay.py` passes it.
+  `test/test_aggregate_stage3.py` gains the relay-census tests.
+
+- **Behaviour tests grown to 410 tests + 33 subtests** at this release
+  (verified with `pytest --collect-only`: 411 collected items incl. the
+  1 skipped; +3 since alpha.8: the relay-census tests).
+
 ## [0.3.0-alpha.8] — 2026-12-19 (relay prototype, opt-in only; owner instruction OD-CONT #38/7848147898 item 3)
 
 ### Added

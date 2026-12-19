@@ -52,10 +52,19 @@ class SpoolError(RuntimeError):
 class Spool:
     """Per-channel append-only message log with per-node delivery cursors."""
 
-    def __init__(self, directory):
-        """Create a spool rooted at ``directory`` (created if missing)."""
+    def __init__(self, directory, telemetry_tag=None):
+        """Create a spool rooted at ``directory`` (created if missing).
+
+        ``telemetry_tag`` (optional, alpha.9 Stage-3 dogfood tooling) adds
+        one field (e.g. ``relay=True``) to the ``spool.append``/``spool.drain``
+        telemetry records this spool emits, so a log aggregator can tell a
+        consumer's OWN spool apart from hub spools when several spools log
+        into one evidence set. It never changes behavior: the wire bytes,
+        the cursor semantics, and every return value are untouched.
+        """
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.telemetry_tag = dict(telemetry_tag or {})
 
     # -- paths ----------------------------------------------------------
     def _log_path(self, channel: int) -> Path:
@@ -89,7 +98,8 @@ class Spool:
             fh.flush()
         index = self.count(channel) - 1
         log_event("spool.append", channel=channel, index=index,
-                  sender=frame.sender, seq=frame.seq, bytes=len(wire))
+                  sender=frame.sender, seq=frame.seq, bytes=len(wire),
+                  **self.telemetry_tag)
         return index
 
     def mark_delivered(self, channel: int, node_id: str, index: int) -> None:
@@ -119,7 +129,8 @@ class Spool:
         if len(entries) > cursor + 1:
             self.mark_delivered(channel, node_id, len(entries) - 1)
         if out:
-            log_event("spool.drain", channel=channel, node_id=node_id, frames=len(out))
+            log_event("spool.drain", channel=channel, node_id=node_id,
+                      frames=len(out), **self.telemetry_tag)
         return out
 
     def pending_indices(self, channel: int, node_id: str) -> list:

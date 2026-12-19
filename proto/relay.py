@@ -252,7 +252,11 @@ class Relay:
         self.registry = Registry(registry_path)
         self.ref_pins = _load_ref_pins(pin_registry_path)
         self.spool = spool if spool is not None else Spool(
-            self.state_dir / "spool")
+            self.state_dir / "spool",
+            # alpha.9 Stage-3 dogfood: tag the relay's OWN spool telemetry
+            # so an evidence-set aggregator can tell it apart from hub
+            # spools (additive telemetry field; behavior unchanged).
+            telemetry_tag={"relay": True})
         self.watermarks = watermarks if watermarks is not None else Watermarks(
             self.state_dir / "watermarks.json")
         self.peer_addr = peer_addr
