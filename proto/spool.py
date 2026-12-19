@@ -122,6 +122,25 @@ class Spool:
             log_event("spool.drain", channel=channel, node_id=node_id, frames=len(out))
         return out
 
+    def pending_indices(self, channel: int, node_id: str) -> list:
+        """Return (index, frame) pairs after the cursor, FIFO — NO advance.
+
+        The read-only companion of ``pending_for`` for consumers that must
+        mark delivery PER ENTRY (the alpha.8 relay's peer link, ``proto/
+        relay.py``): a failed forward leaves its entry pending for the next
+        drain, so a crash mid-drain loses nothing. The consumer's own frames
+        are excluded, same as ``pending_for``. The cursor is NOT advanced —
+        call ``mark_delivered`` per successful forward.
+        """
+        entries = self._read_log(channel)
+        cursor = self._load_cursors(channel).get(node_id, -1)
+        out = []
+        for i in range(cursor + 1, len(entries)):
+            frame = decode_frame(bytes.fromhex(entries[i]))
+            if frame.sender != node_id:
+                out.append((i, frame))
+        return out
+
     def cursor(self, channel: int, node_id: str) -> int:
         """Highest log index node_id has consumed (-1 = never)."""
         return self._load_cursors(channel).get(node_id, -1)
