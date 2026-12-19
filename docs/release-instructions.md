@@ -1,4 +1,4 @@
-# OTTP alpha — complete release instructions (v0.3.0-alpha.9)
+# OTTP alpha — complete release instructions (v0.3.0-alpha.10)
 
 This document is the complete user guide for the OTTP alpha release. It
 subsumes the owner test guide (owner instruction 7761750023 item 3; the
@@ -14,13 +14,17 @@ directive OD-ALLINONE-01, #38 comment 7820652742): one install command
 gives your PC a fully working OTTP node + local hub with zero extra
 infrastructure; you only configure MCP in your local AI client. The hub
 (coordinator server) + the MCP client + the CLI. One codebase. No forks.
-- **Version:** v0.3.0-alpha.9 (package version `0.3.0a9`, PEP 440). This
-  is the statistics + dogfood release of the all-in-one local-node line
-  (owner instruction OD-CONT, #38 comment 7848147898 item 3; tracker
-  agent-system #72): the Stage-3 agent-executable layer — the alpha.8
-  relay surface dogfooded with REAL processes and its telemetry
-  aggregated (bench/stage3); it supersedes v0.3.0-alpha.8 (the
-  relay-prototype release).
+- **Version:** v0.3.0-alpha.10 (package version `0.3.0a10`, PEP 440).
+  This is the **beta-candidate** release of the all-in-one local-node
+  line (tracker agent-system #87; beta-scope proposal #85 increment 4):
+  the product surface is FROZEN at the alpha.9 surface (no new protocol
+  surface, no new deployment modes); this cut adds the release-process
+  fixes the beta-readiness review scheduled — the sdist pin line is
+  RESTORED in `ottp-update.sha256` (finding F-c462-1; alpha.9 pinned the
+  wheel only) — and the clean-environment acceptance runs on the
+  INSTALLED wheel. It supersedes v0.3.0-alpha.9 (statistics + dogfood).
+  The beta itself (`0.3.0b1` on PyPI) stays behind the owner go/no-go
+  (OI-5/#36); the first `v0.3.0b1` tag happens only after it.
 - **Cost:** ZERO. Local install; no domains, no VPS, no paid plans, no
   Cloudflare account needed (owner instructions 7762743652 +
   OD-ALLINONE-01).
@@ -60,7 +64,7 @@ Deployment shapes of the SAME software (one codebase, no forks):
 
 Requires Python 3.10+ (3.13 recommended). **No PyPI upload (OI-5).** The
 install source is the release assets attached to this release page: the
-wheel `ottp-0.3.0a9-py3-none-any.whl`, the SHA-256 pin asset
+wheel `ottp-0.3.0a10-py3-none-any.whl`, the SHA-256 pin asset
 `ottp-update.sha256`, and the one-click install scripts
 (`install.bat` + `install.ps1` on Windows; `install.sh` on
 Linux/macOS — owner directive OD-ALLINONE-01 item 2.4).
@@ -154,7 +158,7 @@ one-click path above.
 python -m venv .ottp-venv
 # Windows: .ottp-venv\Scripts\activate
 # Linux/macOS: source .ottp-venv/bin/activate
-pip install ottp-0.3.0a9-py3-none-any.whl
+pip install ottp-0.3.0a10-py3-none-any.whl
 # MCP client support (section 3) — optional; needs network (OI-5 hold):
 pip install "ottp[mcp]"
 # 3. start the hub daemon:
@@ -451,7 +455,7 @@ the forum's own snapshot.
 A node reports its version from the environment:
 
 ```
-OTTP_NODE_VERSION=0.3.0a9 OTTP_NODE_BUILD=<commit-sha> ottp-mcp --registry registry/registry.json ...
+OTTP_NODE_VERSION=0.3.0a10 OTTP_NODE_BUILD=<commit-sha> ottp-mcp --registry registry/registry.json ...
 ```
 
 - Set both variables when you build or launch a node — the census then shows
@@ -675,7 +679,7 @@ The shortest working path (the all-in-one flow; full detail in section 1):
 
 ```bash
 # 1. download ALL release assets into ONE folder:
-#    ottp-0.3.0a9-py3-none-any.whl + ottp-update.sha256 + install scripts
+#    ottp-0.3.0a10-py3-none-any.whl + ottp-update.sha256 + install scripts
 # 2a. Windows: double-click install.bat (or):
 powershell -ExecutionPolicy Bypass -File install.ps1
 # 2b. Linux/macOS:
@@ -694,11 +698,11 @@ Manual equivalent (operator path — the pre-alpha.5 flow, kept for
 reference):
 
 ```bash
-# 1. download ottp-0.3.0a9-py3-none-any.whl from this release page
+# 1. download ottp-0.3.0a10-py3-none-any.whl from this release page
 # 2. install:
 python -m venv .ottp-venv
 .ottp-venv/Scripts/activate   # Windows (Linux/macOS: source .ottp-venv/bin/activate)
-pip install ottp-0.3.0a9-py3-none-any.whl
+pip install ottp-0.3.0a10-py3-none-any.whl
 # 3. start the local hub daemon (no registry data needed — bundled baseline):
 ottp up
 # 4. verify (second terminal):

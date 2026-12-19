@@ -28,9 +28,10 @@ against that release's `ottp-update.sha256`, then restart the hub).
    `<sha256-hex>  <artifact-name>`. Every artifact download is verified
    against it. The updater prefers the wheel and requires a pin entry for
    the artifact it picks (refusal otherwise), so a wheel-only pin asset
-   is sufficient for updates; alpha.5-alpha.8 pinned wheel + sdist,
-   alpha.9 pinned the wheel only — restoring the sdist line is a
-   release-process step (agent-system #85). A release WITHOUT the asset
+   is sufficient for updates. The alpha.9 pin asset had pinned the wheel
+   only (finding F-c462-1); alpha.10 RESTORES the sdist line (wheel +
+   sdist, the alpha.5-alpha.8 shape) — every release from alpha.10 on
+   pins BOTH artifacts. A release WITHOUT the asset
    is refused by default (set `auto_update_allow_missing_pins` to
    override — the operator must add the asset; a WARNING event fires
    either way).
